@@ -1,0 +1,2809 @@
+<!DOCTYPE html>
+<html lang="zh-Hant-TW" class="dark">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
+  <title>My Batting Log Web — 棒壘球打擊數據紀錄與生涯分析</title>
+
+  <!-- 手機加入主畫面 (PWA / Web App) 支援設定 -->
+  <meta name="apple-mobile-web-app-capable" content="yes" />
+  <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
+  <meta name="apple-mobile-web-app-title" content="Batting Log" />
+  <meta name="theme-color" content="#070b14" />
+
+  <!-- Google Fonts: Inter 與 JetBrains Mono (等寬記分板數字) -->
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800;900&family=JetBrains+Mono:wght@500;700;800&display=swap" rel="stylesheet" />
+
+  <!-- Tailwind CSS CDN -->
+  <script src="https://cdn.tailwindcss.com"></script>
+  <script>
+    tailwind.config = {
+      darkMode: 'class',
+      theme: {
+        extend: {
+          fontFamily: {
+            sans: ['Inter', 'system-ui', '-apple-system', 'BlinkMacSystemFont', 'sans-serif'],
+            mono: ['JetBrains Mono', 'ui-monospace', 'SFMono-Regular', 'monospace']
+          }
+        }
+      }
+    };
+  </script>
+
+  <!-- React 18 UMD & Babel Standalone (確保 file:// 與 GitHub Pages 零依賴直接執行) -->
+  <script crossorigin src="https://unpkg.com/react@18/umd/react.production.min.js"></script>
+  <script crossorigin src="https://unpkg.com/react-dom@18/umd/react-dom.production.min.js"></script>
+  <script src="https://unpkg.com/@babel/standalone/babel.min.js"></script>
+
+  <style>
+    /* 自訂捲軸與球場夜賽質感微調 */
+    body {
+      background-color: #070b14;
+      color: #f1f5f9;
+      font-family: 'Inter', system-ui, -apple-system, sans-serif;
+      -webkit-tap-highlight-color: transparent;
+    }
+    ::-webkit-scrollbar {
+      width: 6px;
+      height: 6px;
+    }
+    ::-webkit-scrollbar-track {
+      background: #0b1120;
+    }
+    ::-webkit-scrollbar-thumb {
+      background: #334155;
+      border-radius: 9999px;
+    }
+    ::-webkit-scrollbar-thumb:hover {
+      background: #475569;
+    }
+    @keyframes fadeIn {
+      from { opacity: 0; transform: translateY(6px); }
+      to { opacity: 1; transform: translateY(0); }
+    }
+    .animate-fadeIn {
+      animation: fadeIn 0.25s ease-out forwards;
+    }
+  </style>
+</head>
+<body class="min-h-screen bg-[#070b14] text-slate-100 antialiased">
+  <div id="root"></div>
+
+  <script type="text/babel">
+    const { useState, useEffect, useMemo, useCallback, useRef } = React;
+
+    /**
+     * ============================================================================
+     * 1. 內建精簡 SVG 圖示元件庫 (零外部圖示庫依賴，保證離線與 file:// 100% 正常)
+     * ============================================================================
+     */
+    const Icon = ({ name, className = "w-4 h-4" }) => {
+      const props = {
+        className,
+        viewBox: "0 0 24 24",
+        fill: "none",
+        stroke: "currentColor",
+        strokeWidth: "2",
+        strokeLinecap: "round",
+        strokeLinejoin: "round"
+      };
+      switch (name) {
+        case 'baseball':
+          return (
+            <svg {...props}>
+              <circle cx="12" cy="12" r="9" />
+              <path d="M6.5 5.5c2.5 3.5 2.5 9.5 0 13" strokeDasharray="2 2" />
+              <path d="M17.5 5.5c-2.5 3.5-2.5 9.5 0 13" strokeDasharray="2 2" />
+            </svg>
+          );
+        case 'chart':
+          return (
+            <svg {...props}>
+              <line x1="18" y1="20" x2="18" y2="10" />
+              <line x1="12" y1="20" x2="12" y2="4" />
+              <line x1="6" y1="20" x2="6" y2="14" />
+            </svg>
+          );
+        case 'plusCircle':
+          return (
+            <svg {...props}>
+              <circle cx="12" cy="12" r="10" />
+              <line x1="12" y1="8" x2="12" y2="16" />
+              <line x1="8" y1="12" x2="16" y2="12" />
+            </svg>
+          );
+        case 'list':
+          return (
+            <svg {...props}>
+              <line x1="8" y1="6" x2="21" y2="6" />
+              <line x1="8" y1="12" x2="21" y2="12" />
+              <line x1="8" y1="18" x2="21" y2="18" />
+              <line x1="3" y1="6" x2="3.01" y2="6" />
+              <line x1="3" y1="12" x2="3.01" y2="12" />
+              <line x1="3" y1="18" x2="3.01" y2="18" />
+            </svg>
+          );
+        case 'cloud':
+          return (
+            <svg {...props}>
+              <path d="M17.5 19H9a7 7 0 1 1 6.71-9h1.79a4.5 4.5 0 1 1 0 9Z" />
+            </svg>
+          );
+        case 'trophy':
+          return (
+            <svg {...props}>
+              <path d="M6 9H4.5a2.5 2.5 0 0 1 0-5H6" />
+              <path d="M18 9h1.5a2.5 2.5 0 0 0 0-5H18" />
+              <path d="M4 22h16" />
+              <path d="M10 14.66V17c0 .55-.47.98-.97 1.21C7.85 18.75 7 20.24 7 22" />
+              <path d="M14 14.66V17c0 .55.47.98.97 1.21C16.15 18.75 17 20.24 17 22" />
+              <path d="M18 2H6v7a6 6 0 0 0 12 0V2Z" />
+            </svg>
+          );
+        case 'search':
+          return (
+            <svg {...props}>
+              <circle cx="11" cy="11" r="8" />
+              <line x1="21" y1="21" x2="16.65" y2="16.65" />
+            </svg>
+          );
+        case 'trash':
+          return (
+            <svg {...props}>
+              <polyline points="3 6 5 6 21 6" />
+              <path d="M19 6v14a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V6m3 0V4a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2" />
+            </svg>
+          );
+        case 'edit':
+          return (
+            <svg {...props}>
+              <path d="M11 4H4a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2v-7" />
+              <path d="M18.5 2.5a2.121 2.121 0 0 1 3 3L12 15l-4 1 1-4 9.5-9.5z" />
+            </svg>
+          );
+        case 'chevronDown':
+          return (
+            <svg {...props}>
+              <polyline points="6 9 12 15 18 9" />
+            </svg>
+          );
+        case 'chevronUp':
+          return (
+            <svg {...props}>
+              <polyline points="18 15 12 9 6 15" />
+            </svg>
+          );
+        case 'check':
+          return (
+            <svg {...props}>
+              <polyline points="20 6 9 17 4 12" />
+            </svg>
+          );
+        case 'checkCircle':
+          return (
+            <svg {...props}>
+              <path d="M22 11.08V12a10 10 0 1 1-5.93-9.14" />
+              <polyline points="22 4 12 14.01 9 11.01" />
+            </svg>
+          );
+        case 'alert':
+          return (
+            <svg {...props}>
+              <circle cx="12" cy="12" r="10" />
+              <line x1="12" y1="8" x2="12" y2="12" />
+              <line x1="12" y1="16" x2="12.01" y2="16" />
+            </svg>
+          );
+        case 'x':
+          return (
+            <svg {...props}>
+              <line x1="18" y1="6" x2="6" y2="18" />
+              <line x1="6" y1="6" x2="18" y2="18" />
+            </svg>
+          );
+        case 'plus':
+          return (
+            <svg {...props}>
+              <line x1="12" y1="5" x2="12" y2="19" />
+              <line x1="5" y1="12" x2="19" y2="12" />
+            </svg>
+          );
+        case 'minus':
+          return (
+            <svg {...props}>
+              <line x1="5" y1="12" x2="19" y2="12" />
+            </svg>
+          );
+        case 'download':
+          return (
+            <svg {...props}>
+              <path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4" />
+              <polyline points="7 10 12 15 17 10" />
+              <line x1="12" y1="15" x2="12" y2="3" />
+            </svg>
+          );
+        case 'upload':
+          return (
+            <svg {...props}>
+              <path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4" />
+              <polyline points="17 8 12 3 7 8" />
+              <line x1="12" y1="3" x2="12" y2="15" />
+            </svg>
+          );
+        case 'refresh':
+          return (
+            <svg {...props}>
+              <polyline points="23 4 23 10 17 10" />
+              <polyline points="1 20 1 14 7 14" />
+              <path d="M3.51 9a9 9 0 0 1 14.85-3.36L23 10M1 14l4.64 4.36A9 9 0 0 0 20.49 15" />
+            </svg>
+          );
+        case 'mapPin':
+          return (
+            <svg {...props}>
+              <path d="M21 10c0 7-9 13-9 13s-9-6-9-13a9 9 0 0 1 18 0z" />
+              <circle cx="12" cy="10" r="3" />
+            </svg>
+          );
+        case 'calendar':
+          return (
+            <svg {...props}>
+              <rect x="3" y="4" width="18" height="18" rx="2" ry="2" />
+              <line x1="16" y1="2" x2="16" y2="6" />
+              <line x1="8" y1="2" x2="8" y2="6" />
+              <line x1="3" y1="10" x2="21" y2="10" />
+            </svg>
+          );
+        case 'trendingUp':
+          return (
+            <svg {...props}>
+              <polyline points="23 6 13.5 15.5 8.5 10.5 1 18" />
+              <polyline points="17 6 23 6 23 12" />
+            </svg>
+          );
+        case 'target':
+          return (
+            <svg {...props}>
+              <circle cx="12" cy="12" r="10" />
+              <circle cx="12" cy="12" r="6" />
+              <circle cx="12" cy="12" r="2" />
+            </svg>
+          );
+        case 'sparkles':
+          return (
+            <svg {...props}>
+              <path d="m12 3-1.912 5.813a2 2 0 0 1-1.275 1.275L3 12l5.813 1.912a2 2 0 0 1 1.275 1.275L12 21l1.912-5.813a2 2 0 0 1 1.275-1.275L21 12l-5.813-1.912a2 2 0 0 1-1.275-1.275L12 3Z" />
+            </svg>
+          );
+        case 'wifi':
+          return (
+            <svg {...props}>
+              <path d="M5 12.55a11 11 0 0 1 14.08 0" />
+              <path d="M1.42 9a16 16 0 0 1 21.16 0" />
+              <path d="M8.53 16.11a6 6 0 0 1 6.95 0" />
+              <line x1="12" y1="20" x2="12.01" y2="20" />
+            </svg>
+          );
+        case 'database':
+          return (
+            <svg {...props}>
+              <ellipse cx="12" cy="5" rx="9" ry="3" />
+              <path d="M21 12c0 1.66-4 3-9 3s-9-1.34-9-3" />
+              <path d="M3 5v14c0 1.66 4 3 9 3s9-1.34 9-3V5" />
+            </svg>
+          );
+        default:
+          return null;
+      }
+    };
+
+    /**
+     * ============================================================================
+     * 2. 核心棒壘球數據定義與計算引擎 (Sabermetrics & Box Score Engine)
+     * ============================================================================
+     */
+    const PA_OUTCOMES = {
+      '1B':  { label: '一壘安打', short: '1B',  isAB: true,  isH: true,  tb: 1, category: 'hit',  badgeColor: 'bg-emerald-500/20 text-emerald-300 border-emerald-500/40' },
+      '2B':  { label: '二壘安打', short: '2B',  isAB: true,  isH: true,  tb: 2, category: 'hit',  badgeColor: 'bg-emerald-500/25 text-emerald-200 border-emerald-400/50' },
+      '3B':  { label: '三壘安打', short: '3B',  isAB: true,  isH: true,  tb: 3, category: 'hit',  badgeColor: 'bg-amber-500/20 text-amber-300 border-amber-500/40' },
+      'HR':  { label: '全壘打',   short: 'HR',  isAB: true,  isH: true,  tb: 4, category: 'hit',  badgeColor: 'bg-orange-500/25 text-orange-300 border-orange-500/50' },
+      'BB':  { label: '四壞保送', short: 'BB',  isAB: false, isH: false, tb: 0, category: 'walk', badgeColor: 'bg-sky-500/20 text-sky-300 border-sky-500/40' },
+      'IBB': { label: '故意四壞', short: 'IBB', isAB: false, isH: false, tb: 0, category: 'walk', badgeColor: 'bg-sky-500/20 text-sky-300 border-sky-500/40' },
+      'HBP': { label: '觸身球',   short: 'HBP', isAB: false, isH: false, tb: 0, category: 'walk', badgeColor: 'bg-sky-500/20 text-sky-300 border-sky-500/40' },
+      'SF':  { label: '高飛犧牲', short: 'SF',  isAB: false, isH: false, tb: 0, category: 'sac',  badgeColor: 'bg-purple-500/20 text-purple-300 border-purple-500/40' },
+      'SH':  { label: '犧牲觸擊', short: 'SH',  isAB: false, isH: false, tb: 0, category: 'sac',  badgeColor: 'bg-purple-500/20 text-purple-300 border-purple-500/40' },
+      'SO':  { label: '三振出局', short: 'SO',  isAB: true,  isH: false, tb: 0, category: 'out',  badgeColor: 'bg-rose-500/20 text-rose-300 border-rose-500/40' },
+      'GO':  { label: '滾地出局', short: 'GO',  isAB: true,  isH: false, tb: 0, category: 'out',  badgeColor: 'bg-slate-700/60 text-slate-300 border-slate-600' },
+      'FO':  { label: '飛球出局', short: 'FO',  isAB: true,  isH: false, tb: 0, category: 'out',  badgeColor: 'bg-slate-700/60 text-slate-300 border-slate-600' },
+      'E':   { label: '失誤上壘', short: 'E',   isAB: true,  isH: false, tb: 0, category: 'out',  badgeColor: 'bg-yellow-500/20 text-yellow-300 border-yellow-500/40' },
+      'FC':  { label: '野手選擇', short: 'FC',  isAB: true,  isH: false, tb: 0, category: 'out',  badgeColor: 'bg-slate-700/60 text-slate-300 border-slate-600' }
+    };
+
+    const GAME_TYPES = {
+      baseball:  { label: '棒球',     en: 'Baseball',  color: 'text-emerald-400 bg-emerald-500/15 border-emerald-500/30' },
+      slowpitch: { label: '慢速壘球', en: 'Slowpitch', color: 'text-orange-400 bg-orange-500/15 border-orange-500/30' },
+      fastpitch: { label: '快速壘球', en: 'Fastpitch', color: 'text-amber-400 bg-amber-500/15 border-amber-500/30' }
+    };
+
+    const TAIWAN_BALLPARKS = [
+      '道南河濱棒壘球場',
+      '迎風河濱棒壘球場',
+      '華江河濱棒壘球場',
+      '二重疏洪道棒壘球場',
+      '三重重新棒球場',
+      '新北大都會棒壘球場',
+      '新莊棒球場',
+      '天母棒球場'
+    ];
+
+    const POSITIONS = ['DH', 'P', 'C', '1B', '2B', '3B', 'SS', 'LF', 'CF', 'RF', 'SF(自由)'];
+
+    const SPRAY_DIRECTIONS = [
+      { id: 'LF', label: '左外野 (LF)' },
+      { id: 'CF', label: '中外野 (CF)' },
+      { id: 'RF', label: '右外野 (RF)' },
+      { id: 'IF', label: '內野區 (IF)' }
+    ];
+
+    function formatBaseballAvg(val) {
+      if (val === null || val === undefined || isNaN(val) || !isFinite(val)) return '.000';
+      const fixed = val.toFixed(3);
+      if (val >= 1) return fixed;
+      return fixed.replace(/^0/, '');
+    }
+
+    /**
+     * 計算單場或累積多場的 16 項傳統數據與三圍指標 (AVG / OBP / SLG / OPS)
+     */
+    function calculateBattingStats(games) {
+      const totals = {
+        G: games.length,
+        PA: 0,
+        AB: 0,
+        R: 0,
+        H: 0,
+        '1B': 0,
+        '2B': 0,
+        '3B': 0,
+        HR: 0,
+        TB: 0,
+        RBI: 0,
+        BB: 0, // 含四壞與故意四壞
+        IBB: 0,
+        HBP: 0,
+        SO: 0,
+        SB: 0,
+        CS: 0,
+        SF: 0,
+        SH: 0,
+        OUT: 0, // GO + FO + E + FC
+        sprayCounts: { LF: 0, CF: 0, RF: 0, IF: 0 }
+      };
+
+      games.forEach((game) => {
+        const s = game.stats || {};
+        const b1  = Number(s['1B'] || 0);
+        const b2  = Number(s['2B'] || 0);
+        const b3  = Number(s['3B'] || 0);
+        const hr  = Number(s.HR || 0);
+        const bb  = Number(s.BB || 0);
+        const ibb = Number(s.IBB || 0);
+        const hbp = Number(s.HBP || 0);
+        const sf  = Number(s.SF || 0);
+        const sh  = Number(s.SH || 0);
+        const so  = Number(s.SO || 0);
+        const out = Number(s.OUT || 0);
+
+        const hits = b1 + b2 + b3 + hr;
+        const ab = hits + so + out;
+        const totalWalks = bb + ibb;
+        const pa = ab + totalWalks + hbp + sf + sh;
+        const tb = b1 * 1 + b2 * 2 + b3 * 3 + hr * 4;
+
+        totals.PA += pa;
+        totals.AB += ab;
+        totals.R += Number(s.R || 0);
+        totals.H += hits;
+        totals['1B'] += b1;
+        totals['2B'] += b2;
+        totals['3B'] += b3;
+        totals.HR += hr;
+        totals.TB += tb;
+        totals.RBI += Number(s.RBI || 0);
+        totals.BB += totalWalks;
+        totals.IBB += ibb;
+        totals.HBP += hbp;
+        totals.SO += so;
+        totals.SB += Number(s.SB || 0);
+        totals.CS += Number(s.CS || 0);
+        totals.SF += sf;
+        totals.SH += sh;
+        totals.OUT += out;
+
+        if (Array.isArray(game.plateAppearances)) {
+          game.plateAppearances.forEach((paItem) => {
+            if (paItem.direction && totals.sprayCounts[paItem.direction] !== undefined) {
+              totals.sprayCounts[paItem.direction] += 1;
+            }
+          });
+        }
+      });
+
+      const avg = totals.AB > 0 ? totals.H / totals.AB : 0;
+      const obpDenom = totals.AB + totals.BB + totals.HBP + totals.SF;
+      const obp = obpDenom > 0 ? (totals.H + totals.BB + totals.HBP) / obpDenom : 0;
+      const slg = totals.AB > 0 ? totals.TB / totals.AB : 0;
+      const ops = obp + slg;
+
+      return {
+        ...totals,
+        avg,
+        obp,
+        slg,
+        ops,
+        avgStr: formatBaseballAvg(avg),
+        obpStr: formatBaseballAvg(obp),
+        slgStr: formatBaseballAvg(slg),
+        opsStr: formatBaseballAvg(ops)
+      };
+    }
+
+    /**
+     * 從逐打席陣列自動加總單場統計數據
+     */
+    function aggregateFromPlateAppearances(paList, extraCounts = {}) {
+      const stats = {
+        '1B': 0,
+        '2B': 0,
+        '3B': 0,
+        HR: 0,
+        BB: 0,
+        IBB: 0,
+        HBP: 0,
+        SF: 0,
+        SH: 0,
+        SO: 0,
+        OUT: 0,
+        R: Number(extraCounts.R || 0),
+        RBI: Number(extraCounts.RBI || 0),
+        SB: Number(extraCounts.SB || 0),
+        CS: Number(extraCounts.CS || 0)
+      };
+
+      paList.forEach((item) => {
+        const res = item.result;
+        if (res === '1B') stats['1B'] += 1;
+        else if (res === '2B') stats['2B'] += 1;
+        else if (res === '3B') stats['3B'] += 1;
+        else if (res === 'HR') stats.HR += 1;
+        else if (res === 'BB') stats.BB += 1;
+        else if (res === 'IBB') stats.IBB += 1;
+        else if (res === 'HBP') stats.HBP += 1;
+        else if (res === 'SF') stats.SF += 1;
+        else if (res === 'SH') stats.SH += 1;
+        else if (res === 'SO') stats.SO += 1;
+        else if (['GO', 'FO', 'E', 'FC'].includes(res)) stats.OUT += 1;
+      });
+
+      return stats;
+    }
+
+    /**
+     * ============================================================================
+     * 3. 預留雲端儲存與查詢架構 (CloudDataService Adapter)
+     * ============================================================================
+     * 支援：
+     * - 本機離線儲存 (localStorage 自動持久化，重新整理網頁資料不遺失)
+     * - 雲端 REST API / Google Apps Script 雙向同步 (saveRecord, updateRecord, deleteRecord, queryRecords, syncAll)
+     */
+    const STORAGE_KEY_RECORDS = 'my_batting_log_web_records_v1';
+    const STORAGE_KEY_CONFIG  = 'my_batting_log_web_cloud_cfg_v1';
+
+    class CloudDataService {
+      constructor(defaultRecords = []) {
+        this.records = this._loadLocalRecords(defaultRecords);
+        this.config = this._loadLocalConfig();
+      }
+
+      _loadLocalRecords(defaultRecords) {
+        try {
+          const raw = window.localStorage.getItem(STORAGE_KEY_RECORDS);
+          if (raw) {
+            const parsed = JSON.parse(raw);
+            if (Array.isArray(parsed)) return parsed;
+          }
+        } catch (e) {
+          console.warn('LocalStorage 讀取異常，使用預設資料:', e);
+        }
+        this._persistRecords(defaultRecords);
+        return [...defaultRecords];
+      }
+
+      _persistRecords(list) {
+        this.records = [...list];
+        try {
+          window.localStorage.setItem(STORAGE_KEY_RECORDS, JSON.stringify(list));
+        } catch (e) {
+          console.warn('LocalStorage 寫入失敗:', e);
+        }
+      }
+
+      _loadLocalConfig() {
+        try {
+          const raw = window.localStorage.getItem(STORAGE_KEY_CONFIG);
+          if (raw) return JSON.parse(raw);
+        } catch (e) {}
+        return {
+          mode: 'local', // 'local' | 'cloud_api'
+          endpointUrl: '',
+          apiKey: '',
+          autoSync: true
+        };
+      }
+
+      updateConfig(newCfg) {
+        this.config = { ...this.config, ...newCfg };
+        try {
+          window.localStorage.setItem(STORAGE_KEY_CONFIG, JSON.stringify(this.config));
+        } catch (e) {}
+      }
+
+      getConfig() {
+        return { ...this.config };
+      }
+
+      /**
+       * 發送請求至雲端 API (相容 Google Apps Script 與一般 RESTful API)
+       */
+      async _sendCloudRequest(method, payload = null, queryParams = '') {
+        if (!this.config.endpointUrl) {
+          throw new Error('尚未設定雲端 API Endpoint 網址');
+        }
+        const url = queryParams
+          ? `${this.config.endpointUrl}${this.config.endpointUrl.includes('?') ? '&' : '?'}${queryParams}`
+          : this.config.endpointUrl;
+
+        const options = { method };
+        if (method === 'POST') {
+          // 使用 text/plain 可避免 Google Apps Script 觸發嚴格 CORS Preflight OPTIONS 失敗
+          options.headers = { 'Content-Type': 'text/plain;charset=utf-8' };
+          if (this.config.apiKey) {
+            payload = { ...payload, apiKey: this.config.apiKey };
+          }
+          options.body = JSON.stringify(payload);
+        }
+
+        const response = await fetch(url, options);
+        if (!response.ok) {
+          throw new Error(`雲端伺服器回應錯誤 (HTTP ${response.status})`);
+        }
+        const text = await response.text();
+        try {
+          return JSON.parse(text);
+        } catch {
+          return { ok: true, raw: text };
+        }
+      }
+
+      /**
+       * 1. 新增比賽紀錄 (Create)
+       */
+      async saveRecord(record) {
+        const newRecord = {
+          ...record,
+          id: record.id || `game_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`,
+          updatedAt: new Date().toISOString()
+        };
+        const updatedList = [newRecord, ...this.records];
+        this._persistRecords(updatedList);
+
+        if (this.config.mode === 'cloud_api' && this.config.endpointUrl && this.config.autoSync) {
+          await this._sendCloudRequest('POST', { action: 'create', record: newRecord });
+        }
+        return newRecord;
+      }
+
+      /**
+       * 2. 更新比賽紀錄 (Update)
+       */
+      async updateRecord(record) {
+        const updatedRecord = {
+          ...record,
+          updatedAt: new Date().toISOString()
+        };
+        const updatedList = this.records.map((item) =>
+          item.id === updatedRecord.id ? updatedRecord : item
+        );
+        this._persistRecords(updatedList);
+
+        if (this.config.mode === 'cloud_api' && this.config.endpointUrl && this.config.autoSync) {
+          await this._sendCloudRequest('POST', { action: 'update', record: updatedRecord });
+        }
+        return updatedRecord;
+      }
+
+      /**
+       * 3. 刪除比賽紀錄 (Delete)
+       */
+      async deleteRecord(id) {
+        const updatedList = this.records.filter((item) => item.id !== id);
+        this._persistRecords(updatedList);
+
+        if (this.config.mode === 'cloud_api' && this.config.endpointUrl && this.config.autoSync) {
+          await this._sendCloudRequest('POST', { action: 'delete', id });
+        }
+        return true;
+      }
+
+      /**
+       * 4. 多條件查詢比賽紀錄 (Query)
+       */
+      async queryRecords(filters = {}) {
+        let list = [...this.records];
+        if (filters.gameType && filters.gameType !== 'all') {
+          list = list.filter((g) => g.gameType === filters.gameType);
+        }
+        if (filters.result && filters.result !== 'all') {
+          list = list.filter((g) => g.result === filters.result);
+        }
+        if (filters.dateFrom) {
+          list = list.filter((g) => g.date >= filters.dateFrom);
+        }
+        if (filters.dateTo) {
+          list = list.filter((g) => g.date <= filters.dateTo);
+        }
+        if (filters.keyword) {
+          const kw = filters.keyword.toLowerCase();
+          list = list.filter((g) =>
+            (g.opponent || '').toLowerCase().includes(kw) ||
+            (g.location || '').toLowerCase().includes(kw) ||
+            (g.league || '').toLowerCase().includes(kw) ||
+            (g.notes || '').toLowerCase().includes(kw)
+          );
+        }
+        return list.sort((a, b) => (b.date || '').localeCompare(a.date || ''));
+      }
+
+      /**
+       * 5. 全量同步 (Push 本地至雲端 / Pull 從雲端拉取)
+       */
+      async syncAll(localRecords, direction = 'push') {
+        if (this.config.mode !== 'cloud_api' || !this.config.endpointUrl) {
+          throw new Error('請先切換至「雲端 API 同步模式」並填入 API 網址');
+        }
+
+        if (direction === 'push') {
+          const res = await this._sendCloudRequest('POST', {
+            action: 'sync_all',
+            timestamp: new Date().toISOString(),
+            records: localRecords
+          });
+          return {
+            ok: true,
+            records: localRecords,
+            message: res.message || `已成功將 ${localRecords.length} 筆紀錄同步至雲端`
+          };
+        } else {
+          const res = await this._sendCloudRequest('GET', null, 'action=list');
+          const remoteRecords = Array.isArray(res) ? res : res.records;
+          if (!Array.isArray(remoteRecords)) {
+            throw new Error('雲端回傳資料格式異常（找不到 records 陣列）');
+          }
+          this._persistRecords(remoteRecords);
+          return {
+            ok: true,
+            records: remoteRecords,
+            message: `已從雲端成功拉取 ${remoteRecords.length} 筆比賽紀錄`
+          };
+        }
+      }
+
+      replaceAll(newRecords) {
+        this._persistRecords(newRecords);
+      }
+    }
+
+    /**
+     * ============================================================================
+     * 4. 台灣業餘棒壘球實戰範例資料 (5 筆完整資料，含逐打席明細)
+     * ============================================================================
+     */
+    const SAMPLE_GAMES = [
+      {
+        id: 'sample_tw_2026_1122',
+        isSample: true,
+        date: '2026-11-22',
+        gameType: 'baseball',
+        league: '大台北乙組週末棒球聯賽',
+        opponent: '台北紅隼成棒隊',
+        location: '天母棒球場',
+        homeAway: 'home',
+        result: 'W',
+        ourScore: 7,
+        oppScore: 4,
+        battingOrder: 3,
+        position: 'CF',
+        inputMode: 'pa',
+        notes: '對方先發左投滑球犀利，第二輪開始鎖定偏高直球攻擊，第7局左外野二壘安打帶回勝利打點。',
+        plateAppearances: [
+          { id: 'pa101', result: 'BB', direction: 'IF', note: '選掉兩顆外角低滑球，滿球數保送' },
+          { id: 'pa102', result: '1B', direction: 'CF', note: '抓第一球紅中直球，穿越二游平飛安打' },
+          { id: 'pa103', result: 'SO', direction: 'IF', note: '兩好球後追打偏低變速球揮空' },
+          { id: 'pa104', result: '2B', direction: 'LF', note: '左外野深遠二壘安打，清壘帶回 2 分打點！' },
+          { id: 'pa105', result: 'FO', direction: 'RF', note: '右外野警戒區深遠飛球接殺，擊球仰角不錯' }
+        ],
+        stats: { '1B': 1, '2B': 1, '3B': 0, HR: 0, BB: 1, IBB: 0, HBP: 0, SF: 0, SH: 0, SO: 1, OUT: 1, R: 2, RBI: 2, SB: 1, CS: 0 }
+      },
+      {
+        id: 'sample_tw_2026_1108',
+        isSample: true,
+        date: '2026-11-08',
+        gameType: 'slowpitch',
+        league: '迎風河濱慢速壘球秋季盃',
+        opponent: '大安猛虎慢壘聯隊',
+        location: '迎風河濱棒壘球場',
+        homeAway: 'away',
+        result: 'W',
+        ourScore: 14,
+        oppScore: 9,
+        battingOrder: 4,
+        position: '1B',
+        inputMode: 'pa',
+        notes: '順風局勢，保持重心留住不急著拉打，單場雙響砲猛打賞！',
+        plateAppearances: [
+          { id: 'pa201', result: 'HR', direction: 'LF', note: '內角高球順勢拉出左外野大牆三分砲' },
+          { id: 'pa202', result: '2B', direction: 'CF', note: '中外野平飛球落地滾到全壘打牆前' },
+          { id: 'pa203', result: '1B', direction: 'RF', note: '推打右半邊一壘安打，推進壘上跑者' },
+          { id: 'pa204', result: 'HR', direction: 'CF', note: '中左外野深遠陽春全壘打' }
+        ],
+        stats: { '1B': 1, '2B': 1, '3B': 0, HR: 2, BB: 0, IBB: 0, HBP: 0, SF: 0, SH: 0, SO: 0, OUT: 0, R: 3, RBI: 5, SB: 0, CS: 0 }
+      },
+      {
+        id: 'sample_tw_2026_1018',
+        isSample: true,
+        date: '2026-10-18',
+        gameType: 'baseball',
+        league: '新北河濱乙組棒球聯盟',
+        opponent: '新北藍鯨乙組棒球隊',
+        location: '三重重新棒球場',
+        homeAway: 'away',
+        result: 'L',
+        ourScore: 3,
+        oppScore: 5,
+        battingOrder: 2,
+        position: 'SS',
+        inputMode: 'pa',
+        notes: '逆風場地，飛球容易被吹回來，下次應多採用平飛球與強勁滾地策略。',
+        plateAppearances: [
+          { id: 'pa301', result: 'GO', direction: 'IF', note: '游擊滾地球刺殺' },
+          { id: 'pa302', result: 'HBP', direction: 'IF', note: '內角近身球擊中護肘上壘' },
+          { id: 'pa303', result: '1B', direction: 'RF', note: '反方向推打右外野落地安打' },
+          { id: 'pa304', result: 'SF', direction: 'CF', note: '中外野高飛犧牲打護送三壘跑者得分' }
+        ],
+        stats: { '1B': 1, '2B': 0, '3B': 0, HR: 0, BB: 0, IBB: 0, HBP: 1, SF: 1, SH: 0, SO: 0, OUT: 1, R: 0, RBI: 1, SB: 0, CS: 1 }
+      },
+      {
+        id: 'sample_tw_2026_0920',
+        isSample: true,
+        date: '2026-09-20',
+        gameType: 'fastpitch',
+        league: '北區社會人快速壘球邀請賽',
+        opponent: '桃園閃電快壘俱樂部',
+        location: '新北大都會棒壘球場',
+        homeAway: 'home',
+        result: 'W',
+        ourScore: 6,
+        oppScore: 2,
+        battingOrder: 1,
+        position: '2B',
+        inputMode: 'pa',
+        notes: '快壘風車式投法球速極快，縮短揮棒軌跡成功擊出右外野三壘安打。',
+        plateAppearances: [
+          { id: 'pa401', result: '1B', direction: 'IF', note: '三壘邊線強勁內野安打，靠腳程上一壘' },
+          { id: 'pa402', result: '3B', direction: 'RF', note: '右外野線邊三壘安打，帶回2分打點' },
+          { id: 'pa403', result: 'BB', direction: 'IF', note: '選球耐心佳，四壞球保送並盜上二壘' },
+          { id: 'pa404', result: 'SO', direction: 'IF', note: '內角上飄球揮空三振' }
+        ],
+        stats: { '1B': 1, '2B': 0, '3B': 1, HR: 0, BB: 1, IBB: 0, HBP: 0, SF: 0, SH: 0, SO: 1, OUT: 0, R: 2, RBI: 2, SB: 1, CS: 0 }
+      },
+      {
+        id: 'sample_tw_2025_1214',
+        isSample: true,
+        date: '2025-12-14',
+        gameType: 'baseball',
+        league: '道南冬季跨年交流賽',
+        opponent: '木柵山貓棒球隊',
+        location: '道南河濱棒壘球場',
+        homeAway: 'home',
+        result: 'T',
+        ourScore: 5,
+        oppScore: 5,
+        battingOrder: 5,
+        position: '3B',
+        inputMode: 'quick',
+        notes: '2025 冬季封關戰，雙方激戰至時間到 5:5 平手收場。',
+        plateAppearances: [],
+        stats: { '1B': 2, '2B': 0, '3B': 0, HR: 0, BB: 1, IBB: 0, HBP: 0, SF: 0, SH: 0, SO: 0, OUT: 1, R: 1, RBI: 1, SB: 0, CS: 0 }
+      }
+    ];
+
+    /**
+     * ============================================================================
+     * 5. 原生 SVG 數據視覺化元件 (雙曲線走勢圖 + 安打分佈 + 球場扇形落點圖)
+     * ============================================================================
+     */
+    function PerformanceTrendChart({ games, mode = 'game' }) {
+      const [hoverIdx, setHoverIdx] = useState(null);
+
+      const dataPoints = useMemo(() => {
+        if (!games || games.length === 0) return [];
+        const sorted = [...games].sort((a, b) => (a.date || '').localeCompare(b.date || ''));
+
+        if (mode === 'monthly') {
+          const monthMap = {};
+          sorted.forEach((g) => {
+            const ym = (g.date || '').slice(0, 7) || '未知';
+            if (!monthMap[ym]) monthMap[ym] = [];
+            monthMap[ym].push(g);
+          });
+          return Object.keys(monthMap)
+            .sort()
+            .map((ym) => {
+              const st = calculateBattingStats(monthMap[ym]);
+              return {
+                label: ym.slice(2),
+                fullLabel: `${ym} (${monthMap[ym].length}場)`,
+                avg: st.avg,
+                ops: st.ops,
+                avgStr: st.avgStr,
+                opsStr: st.opsStr
+              };
+            });
+        } else {
+          return sorted.slice(-10).map((g) => {
+            const st = calculateBattingStats([g]);
+            return {
+              label: (g.date || '').slice(5),
+              fullLabel: `${g.date} vs ${g.opponent}`,
+              avg: st.avg,
+              ops: st.ops,
+              avgStr: st.avgStr,
+              opsStr: st.opsStr
+            };
+          });
+        }
+      }, [games, mode]);
+
+      if (dataPoints.length === 0) {
+        return (
+          <div className="h-56 flex flex-col items-center justify-center text-slate-500 text-sm border border-dashed border-slate-800 rounded-xl">
+            <Icon name="trendingUp" className="w-8 h-8 mb-2 opacity-40" />
+            <span>尚無足夠比賽數據可繪製走勢圖</span>
+          </div>
+        );
+      }
+
+      const width = 640;
+      const height = 220;
+      const padL = 44;
+      const padR = 24;
+      const padT = 26;
+      const padB = 34;
+      const plotW = width - padL - padR;
+      const plotH = height - padT - padB;
+      const maxVal = Math.max(1.2, ...dataPoints.map((d) => d.ops * 1.1));
+
+      const getX = (idx) => {
+        if (dataPoints.length === 1) return padL + plotW / 2;
+        return padL + (idx / (dataPoints.length - 1)) * plotW;
+      };
+      const getY = (val) => padT + plotH - (Math.min(val, maxVal) / maxVal) * plotH;
+
+      const avgPath = dataPoints
+        .map((d, i) => `${i === 0 ? 'M' : 'L'} ${getX(i).toFixed(1)} ${getY(d.avg).toFixed(1)}`)
+        .join(' ');
+      const opsPath = dataPoints
+        .map((d, i) => `${i === 0 ? 'M' : 'L'} ${getX(i).toFixed(1)} ${getY(d.ops).toFixed(1)}`)
+        .join(' ');
+
+      const activePoint = hoverIdx !== null && dataPoints[hoverIdx] ? dataPoints[hoverIdx] : dataPoints[dataPoints.length - 1];
+
+      return (
+        <div className="w-full">
+          <div className="flex flex-wrap items-center justify-between gap-2 mb-3 text-xs">
+            <div className="flex items-center gap-4">
+              <span className="flex items-center gap-1.5 text-emerald-400 font-medium">
+                <span className="w-3 h-1 rounded-full bg-emerald-400 inline-block" />
+                AVG 打擊率
+              </span>
+              <span className="flex items-center gap-1.5 text-amber-400 font-medium">
+                <span className="w-3 h-1 rounded-full bg-amber-400 inline-block" />
+                OPS 攻擊指數
+              </span>
+            </div>
+            {activePoint && (
+              <div className="bg-slate-950/90 border border-slate-700/80 px-2.5 py-1 rounded-lg text-slate-200 flex items-center gap-2.5">
+                <span className="text-slate-400 max-w-[160px] truncate">{activePoint.fullLabel}</span>
+                <span className="font-mono font-bold text-emerald-400">AVG {activePoint.avgStr}</span>
+                <span className="font-mono font-bold text-amber-400">OPS {activePoint.opsStr}</span>
+              </div>
+            )}
+          </div>
+
+          <div className="w-full overflow-hidden">
+            <svg viewBox={`0 0 ${width} ${height}`} className="w-full h-auto select-none">
+              {[0, 0.3, 0.6, 0.9, 1.2].map((tick) => {
+                if (tick > maxVal) return null;
+                const y = getY(tick);
+                return (
+                  <g key={tick}>
+                    <line
+                      x1={padL}
+                      y1={y}
+                      x2={width - padR}
+                      y2={y}
+                      stroke="#1e293b"
+                      strokeDasharray={tick === 0.3 ? '4 4' : '2 2'}
+                      strokeWidth="1"
+                    />
+                    <text x={padL - 8} y={y + 4} textAnchor="end" fill="#64748b" fontSize="10" fontFamily="monospace">
+                      {formatBaseballAvg(tick)}
+                    </text>
+                  </g>
+                );
+              })}
+
+              {dataPoints.length > 1 && (
+                <path d={opsPath} fill="none" stroke="#fbbf24" strokeWidth="2.5" strokeLinecap="round" strokeLinejoin="round" />
+              )}
+              {dataPoints.length > 1 && (
+                <path d={avgPath} fill="none" stroke="#34d399" strokeWidth="2.5" strokeLinecap="round" strokeLinejoin="round" />
+              )}
+
+              {dataPoints.map((d, i) => {
+                const cx = getX(i);
+                const cyAvg = getY(d.avg);
+                const cyOps = getY(d.ops);
+                const isHovered = hoverIdx === i;
+
+                return (
+                  <g
+                    key={i}
+                    className="cursor-pointer"
+                    onMouseEnter={() => setHoverIdx(i)}
+                    onClick={() => setHoverIdx(i)}
+                  >
+                    {isHovered && (
+                      <line x1={cx} y1={padT} x2={cx} y2={height - padB} stroke="#475569" strokeWidth="1" strokeDasharray="3 3" />
+                    )}
+                    <circle cx={cx} cy={cyOps} r={isHovered ? 5.5 : 3.8} fill="#0f172a" stroke="#fbbf24" strokeWidth="2.2" />
+                    <circle cx={cx} cy={cyAvg} r={isHovered ? 5.5 : 3.8} fill="#0f172a" stroke="#34d399" strokeWidth="2.2" />
+                    <text
+                      x={cx}
+                      y={height - 10}
+                      textAnchor="middle"
+                      fill={isHovered ? '#f8fafc' : '#94a3b8'}
+                      fontSize="10"
+                      fontFamily="monospace"
+                    >
+                      {d.label}
+                    </text>
+                    <rect x={cx - 18} y={padT} width={36} height={plotH + 20} fill="transparent" />
+                  </g>
+                );
+              })}
+            </svg>
+          </div>
+        </div>
+      );
+    }
+
+    function HitDistributionCard({ stats }) {
+      const totalHits = stats.H || 0;
+      const hitTypes = [
+        { key: '1B', label: '一壘安打', count: stats['1B'], color: 'bg-emerald-500', text: 'text-emerald-400' },
+        { key: '2B', label: '二壘安打', count: stats['2B'], color: 'bg-teal-400',    text: 'text-teal-300' },
+        { key: '3B', label: '三壘安打', count: stats['3B'], color: 'bg-amber-400',   text: 'text-amber-300' },
+        { key: 'HR', label: '全壘打',   count: stats.HR,    color: 'bg-orange-500',  text: 'text-orange-400' }
+      ];
+
+      const sprayTotal = Object.values(stats.sprayCounts || {}).reduce((a, b) => a + b, 0);
+
+      return (
+        <div className="space-y-5">
+          <div>
+            <div className="flex justify-between items-center text-xs text-slate-400 mb-2">
+              <span>安打組成比例 (總安打 {totalHits} 支)</span>
+              <span className="font-mono text-orange-400">SLG {stats.slgStr}</span>
+            </div>
+
+            <div className="h-4 w-full bg-slate-800 rounded-full overflow-hidden flex p-0.5 gap-0.5">
+              {totalHits === 0 ? (
+                <div className="w-full h-full bg-slate-700/40 rounded-full" />
+              ) : (
+                hitTypes.map((ht) => {
+                  const pct = (ht.count / totalHits) * 100;
+                  if (pct <= 0) return null;
+                  return (
+                    <div
+                      key={ht.key}
+                      style={{ width: `${pct}%` }}
+                      className={`${ht.color} h-full first:rounded-l-full last:rounded-r-full transition-all duration-500`}
+                      title={`${ht.label}: ${ht.count} 支 (${pct.toFixed(0)}%)`}
+                    />
+                  );
+                })
+              )}
+            </div>
+
+            <div className="grid grid-cols-2 sm:grid-cols-4 gap-2 mt-3">
+              {hitTypes.map((ht) => {
+                const pct = totalHits > 0 ? Math.round((ht.count / totalHits) * 100) : 0;
+                return (
+                  <div key={ht.key} className="bg-slate-950/70 border border-slate-800/90 rounded-lg p-2.5 flex items-center justify-between">
+                    <div>
+                      <div className="text-[11px] text-slate-400">{ht.key}</div>
+                      <div className={`text-base font-bold font-mono ${ht.text}`}>{ht.count}</div>
+                    </div>
+                    <span className="text-xs font-mono text-slate-500">{pct}%</span>
+                  </div>
+                );
+              })}
+            </div>
+          </div>
+
+          {/* 棒壘球場扇形擊球落點方向分佈圖 (Spray Chart) */}
+          <div className="pt-3 border-t border-slate-800/80 flex items-center gap-4">
+            <div className="w-24 h-24 shrink-0 relative">
+              <svg viewBox="0 0 100 100" className="w-full h-full">
+                {/* 外野扇形草地 */}
+                <path d="M 50 88 L 10 42 A 56 56 0 0 1 90 42 Z" fill="#064e3b" stroke="#10b981" strokeWidth="1.5" />
+                {/* 內野紅土扇區 */}
+                <path d="M 50 88 L 30 65 A 28 28 0 0 1 70 65 Z" fill="#7c2d12" stroke="#f97316" strokeWidth="1" />
+                {/* 壘包 */}
+                <rect x="48" y="84" width="4" height="4" fill="#fff" transform="rotate(45 50 86)" />
+                <rect x="65" y="66" width="3.5" height="3.5" fill="#fff" transform="rotate(45 66.7 67.7)" />
+                <rect x="48.2" y="50" width="3.5" height="3.5" fill="#fff" transform="rotate(45 50 51.7)" />
+                <rect x="31" y="66" width="3.5" height="3.5" fill="#fff" transform="rotate(45 32.7 67.7)" />
+                <text x="23" y="38" fill="#a7f3d0" fontSize="8" fontWeight="bold">LF</text>
+                <text x="45" y="25" fill="#a7f3d0" fontSize="8" fontWeight="bold">CF</text>
+                <text x="68" y="38" fill="#a7f3d0" fontSize="8" fontWeight="bold">RF</text>
+              </svg>
+            </div>
+
+            <div className="flex-1 grid grid-cols-2 gap-2 text-xs">
+              {[
+                { key: 'LF', name: '左外野 LF' },
+                { key: 'CF', name: '中外野 CF' },
+                { key: 'RF', name: '右外野 RF' },
+                { key: 'IF', name: '內野區 IF' }
+              ].map((dir) => {
+                const count = stats.sprayCounts?.[dir.key] || 0;
+                const pct = sprayTotal > 0 ? Math.round((count / sprayTotal) * 100) : 0;
+                return (
+                  <div key={dir.key} className="bg-slate-950/60 border border-slate-800 rounded-lg px-2.5 py-1.5 flex items-center justify-between">
+                    <span className="text-slate-300">{dir.name}</span>
+                    <span className="font-mono text-amber-400 font-semibold">
+                      {count} <span className="text-slate-500 text-[10px]">({pct}%)</span>
+                    </span>
+                  </div>
+                );
+              })}
+            </div>
+          </div>
+        </div>
+      );
+    }
+
+    /**
+     * ============================================================================
+     * 6. 雙模式新增 / 編輯比賽紀錄表單 (逐打席模式 + 快速計數器模式)
+     * ============================================================================
+     */
+    function GameEditorForm({ initialGame, onSave, onCancel }) {
+      const todayStr = new Date().toISOString().slice(0, 10);
+
+      const [date, setDate] = useState(initialGame?.date || todayStr);
+      const [gameType, setGameType] = useState(initialGame?.gameType || 'baseball');
+      const [league, setLeague] = useState(initialGame?.league || '');
+      const [opponent, setOpponent] = useState(initialGame?.opponent || '');
+      const [location, setLocation] = useState(initialGame?.location || '');
+      const [homeAway, setHomeAway] = useState(initialGame?.homeAway || 'home');
+      const [ourScore, setOurScore] = useState(initialGame?.ourScore ?? 5);
+      const [oppScore, setOppScore] = useState(initialGame?.oppScore ?? 3);
+      const [battingOrder, setBattingOrder] = useState(initialGame?.battingOrder ?? 3);
+      const [position, setPosition] = useState(initialGame?.position || 'CF');
+      const [notes, setNotes] = useState(initialGame?.notes || '');
+
+      // 自動根據比數判定 W / L / T
+      const computedResult = useMemo(() => {
+        const our = Number(ourScore || 0);
+        const opp = Number(oppScore || 0);
+        if (our > opp) return 'W';
+        if (our < opp) return 'L';
+        return 'T';
+      }, [ourScore, oppScore]);
+
+      // 輸入模式：'pa' 逐打席記錄 | 'quick' 快速計數器
+      const [inputMode, setInputMode] = useState(initialGame?.inputMode || 'pa');
+
+      const [plateAppearances, setPlateAppearances] = useState(
+        initialGame?.plateAppearances?.length
+          ? initialGame.plateAppearances
+          : [
+              { id: 'pa_init_1', result: '1B', direction: 'CF', note: '' },
+              { id: 'pa_init_2', result: 'GO', direction: 'IF', note: '' }
+            ]
+      );
+
+      const [extraCounts, setExtraCounts] = useState({
+        R: initialGame?.stats?.R ?? 0,
+        RBI: initialGame?.stats?.RBI ?? 0,
+        SB: initialGame?.stats?.SB ?? 0,
+        CS: initialGame?.stats?.CS ?? 0
+      });
+
+      const [quickStats, setQuickStats] = useState({
+        '1B': initialGame?.stats?.['1B'] ?? 1,
+        '2B': initialGame?.stats?.['2B'] ?? 0,
+        '3B': initialGame?.stats?.['3B'] ?? 0,
+        HR: initialGame?.stats?.HR ?? 0,
+        BB: initialGame?.stats?.BB ?? 0,
+        IBB: initialGame?.stats?.IBB ?? 0,
+        HBP: initialGame?.stats?.HBP ?? 0,
+        SF: initialGame?.stats?.SF ?? 0,
+        SH: initialGame?.stats?.SH ?? 0,
+        SO: initialGame?.stats?.SO ?? 0,
+        OUT: initialGame?.stats?.OUT ?? 1
+      });
+
+      const [formError, setFormError] = useState('');
+
+      const previewStats = useMemo(() => {
+        const raw =
+          inputMode === 'pa'
+            ? aggregateFromPlateAppearances(plateAppearances, extraCounts)
+            : { ...quickStats, ...extraCounts };
+        return calculateBattingStats([{ stats: raw, plateAppearances: inputMode === 'pa' ? plateAppearances : [] }]);
+      }, [inputMode, plateAppearances, quickStats, extraCounts]);
+
+      const addPlateAppearance = () => {
+        setPlateAppearances((prev) => [
+          ...prev,
+          { id: `pa_${Date.now()}_${prev.length}`, result: '1B', direction: 'CF', note: '' }
+        ]);
+      };
+
+      const updatePA = (idx, field, val) => {
+        setPlateAppearances((prev) => prev.map((item, i) => (i === idx ? { ...item, [field]: val } : item)));
+      };
+
+      const removePA = (idx) => {
+        setPlateAppearances((prev) => prev.filter((_, i) => i !== idx));
+      };
+
+      const adjustQuickStat = (key, delta) => {
+        setQuickStats((prev) => ({ ...prev, [key]: Math.max(0, (prev[key] || 0) + delta) }));
+      };
+
+      const adjustExtraStat = (key, delta) => {
+        setExtraCounts((prev) => ({ ...prev, [key]: Math.max(0, (prev[key] || 0) + delta) }));
+      };
+
+      const handleSubmit = (e) => {
+        e.preventDefault();
+        if (!opponent.trim()) {
+          setFormError('請輸入對手球隊名稱（例如：台北紅隼成棒隊）');
+          return;
+        }
+        if (inputMode === 'pa' && plateAppearances.length === 0) {
+          setFormError('逐打席模式下請至少新增 1 個打席紀錄');
+          return;
+        }
+        setFormError('');
+
+        const finalStats =
+          inputMode === 'pa'
+            ? aggregateFromPlateAppearances(plateAppearances, extraCounts)
+            : { ...quickStats, ...extraCounts };
+
+        onSave({
+          id: initialGame?.id,
+          isSample: false,
+          date,
+          gameType,
+          league: league.trim(),
+          opponent: opponent.trim(),
+          location: location.trim(),
+          homeAway,
+          result: computedResult,
+          ourScore: Number(ourScore || 0),
+          oppScore: Number(oppScore || 0),
+          battingOrder: Number(battingOrder || 1),
+          position,
+          inputMode,
+          plateAppearances: inputMode === 'pa' ? plateAppearances : [],
+          stats: finalStats,
+          notes: notes.trim()
+        });
+      };
+
+      return (
+        <form onSubmit={handleSubmit} className="space-y-6 animate-fadeIn max-w-4xl mx-auto">
+          <div className="flex items-center justify-between">
+            <div>
+              <h2 className="text-lg sm:text-xl font-bold text-white flex items-center gap-2">
+                <Icon name="plusCircle" className="w-5 h-5 text-emerald-400" />
+                {initialGame ? '編輯比賽打擊紀錄' : '新增比賽打擊紀錄'}
+              </h2>
+              <p className="text-xs text-slate-400 mt-0.5">支援逐打席詳細登錄或賽後快速計數器輸入</p>
+            </div>
+            <button
+              type="button"
+              onClick={onCancel}
+              className="px-3.5 py-2 rounded-xl text-xs font-medium bg-slate-800 text-slate-300 hover:bg-slate-700"
+            >
+              返回列表
+            </button>
+          </div>
+
+          {formError && (
+            <div className="bg-rose-500/15 border border-rose-500/40 text-rose-200 px-4 py-3 rounded-xl text-xs sm:text-sm flex items-center gap-2">
+              <Icon name="alert" className="w-4 h-4 text-rose-400 shrink-0" />
+              <span>{formError}</span>
+            </div>
+          )}
+
+          {/* Step 1: 比賽基本資訊 */}
+          <div className="bg-slate-900/90 border border-slate-800 rounded-2xl p-4 sm:p-5 space-y-4">
+            <h3 className="text-sm font-bold text-amber-400 uppercase tracking-wider">Step 1 · 比賽與出賽資訊</h3>
+
+            <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4">
+              <div>
+                <label className="block text-xs text-slate-400 mb-1.5">比賽日期 *</label>
+                <input
+                  type="date"
+                  value={date}
+                  onChange={(e) => setDate(e.target.value)}
+                  required
+                  className="w-full bg-slate-950 border border-slate-700 rounded-xl px-3 py-2 text-sm text-white focus:outline-none focus:border-emerald-500"
+                />
+              </div>
+
+              <div>
+                <label className="block text-xs text-slate-400 mb-1.5">比賽型態 *</label>
+                <div className="grid grid-cols-3 gap-1.5 bg-slate-950 p-1 rounded-xl border border-slate-800">
+                  {[
+                    { id: 'baseball', label: '棒球' },
+                    { id: 'slowpitch', label: '慢壘' },
+                    { id: 'fastpitch', label: '快壘' }
+                  ].map((t) => (
+                    <button
+                      type="button"
+                      key={t.id}
+                      onClick={() => setGameType(t.id)}
+                      className={`py-1.5 rounded-lg text-xs font-medium transition-colors ${
+                        gameType === t.id ? 'bg-emerald-600 text-white font-bold' : 'text-slate-400 hover:text-white'
+                      }`}
+                    >
+                      {t.label}
+                    </button>
+                  ))}
+                </div>
+              </div>
+
+              <div>
+                <label className="block text-xs text-slate-400 mb-1.5">賽事 / 聯盟名稱</label>
+                <input
+                  type="text"
+                  value={league}
+                  onChange={(e) => setLeague(e.target.value)}
+                  placeholder="例如：大台北週末棒球聯賽"
+                  className="w-full bg-slate-950 border border-slate-700 rounded-xl px-3 py-2 text-sm text-white placeholder:text-slate-600 focus:outline-none focus:border-emerald-500"
+                />
+              </div>
+
+              <div>
+                <label className="block text-xs text-slate-400 mb-1.5">對手球隊名稱 *</label>
+                <input
+                  type="text"
+                  value={opponent}
+                  onChange={(e) => setOpponent(e.target.value)}
+                  placeholder="例如：台北紅隼成棒隊"
+                  className="w-full bg-slate-950 border border-slate-700 rounded-xl px-3 py-2 text-sm text-white placeholder:text-slate-600 focus:outline-none focus:border-emerald-500"
+                />
+              </div>
+
+              <div className="sm:col-span-2">
+                <label className="block text-xs text-slate-400 mb-1.5">球場地點（可輸入或點選下方台灣常見球場快選）</label>
+                <input
+                  type="text"
+                  value={location}
+                  onChange={(e) => setLocation(e.target.value)}
+                  placeholder="例如：道南河濱棒壘球場"
+                  className="w-full bg-slate-950 border border-slate-700 rounded-xl px-3 py-2 text-sm text-white placeholder:text-slate-600 focus:outline-none focus:border-emerald-500"
+                />
+                <div className="flex flex-wrap gap-1.5 mt-2">
+                  {TAIWAN_BALLPARKS.map((park) => (
+                    <button
+                      type="button"
+                      key={park}
+                      onClick={() => setLocation(park)}
+                      className={`text-[11px] px-2 py-0.5 rounded-md border transition-colors ${
+                        location === park
+                          ? 'bg-emerald-500/20 border-emerald-500/50 text-emerald-300'
+                          : 'bg-slate-950 border-slate-800 text-slate-400 hover:text-slate-200'
+                      }`}
+                    >
+                      {park}
+                    </button>
+                  ))}
+                </div>
+              </div>
+
+              <div>
+                <label className="block text-xs text-slate-400 mb-1.5">主客場 / 先攻後攻</label>
+                <div className="grid grid-cols-2 gap-1.5 bg-slate-950 p-1 rounded-xl border border-slate-800">
+                  {[
+                    { id: 'home', label: '主場 (後攻)' },
+                    { id: 'away', label: '客場 (先攻)' }
+                  ].map((ha) => (
+                    <button
+                      type="button"
+                      key={ha.id}
+                      onClick={() => setHomeAway(ha.id)}
+                      className={`py-1.5 rounded-lg text-xs font-medium transition-colors ${
+                        homeAway === ha.id ? 'bg-slate-700 text-white font-bold' : 'text-slate-400 hover:text-white'
+                      }`}
+                    >
+                      {ha.label}
+                    </button>
+                  ))}
+                </div>
+              </div>
+
+              <div>
+                <label className="block text-xs text-slate-400 mb-1.5">
+                  比數 (我方 : 對方) · 自動判定：
+                  <span className={`font-bold ml-1 ${
+                    computedResult === 'W' ? 'text-emerald-400' : computedResult === 'L' ? 'text-rose-400' : 'text-amber-400'
+                  }`}>
+                    {computedResult === 'W' ? '勝 (W)' : computedResult === 'L' ? '敗 (L)' : '和 (T)'}
+                  </span>
+                </label>
+                <div className="flex items-center gap-2">
+                  <input
+                    type="number"
+                    min="0"
+                    value={ourScore}
+                    onChange={(e) => setOurScore(e.target.value)}
+                    className="w-full bg-slate-950 border border-slate-700 rounded-xl px-3 py-2 text-sm text-center font-mono font-bold text-emerald-400 focus:outline-none focus:border-emerald-500"
+                  />
+                  <span className="text-slate-500 font-bold">:</span>
+                  <input
+                    type="number"
+                    min="0"
+                    value={oppScore}
+                    onChange={(e) => setOppScore(e.target.value)}
+                    className="w-full bg-slate-950 border border-slate-700 rounded-xl px-3 py-2 text-sm text-center font-mono font-bold text-slate-300 focus:outline-none focus:border-emerald-500"
+                  />
+                </div>
+              </div>
+
+              <div>
+                <label className="block text-xs text-slate-400 mb-1.5">打序棒次 & 守備位置</label>
+                <div className="flex items-center gap-2">
+                  <select
+                    value={battingOrder}
+                    onChange={(e) => setBattingOrder(e.target.value)}
+                    className="w-1/2 bg-slate-950 border border-slate-700 rounded-xl px-2.5 py-2 text-sm text-white focus:outline-none focus:border-emerald-500"
+                  >
+                    {[1,2,3,4,5,6,7,8,9,10,11,12].map((num) => (
+                      <option key={num} value={num}>第 {num} 棒</option>
+                    ))}
+                  </select>
+                  <select
+                    value={position}
+                    onChange={(e) => setPosition(e.target.value)}
+                    className="w-1/2 bg-slate-950 border border-slate-700 rounded-xl px-2.5 py-2 text-sm text-white font-mono focus:outline-none focus:border-emerald-500"
+                  >
+                    {POSITIONS.map((pos) => (
+                      <option key={pos} value={pos}>{pos}</option>
+                    ))}
+                  </select>
+                </div>
+              </div>
+            </div>
+          </div>
+
+          {/* Step 2: 雙模式打擊數據輸入 */}
+          <div className="bg-slate-900/90 border border-slate-800 rounded-2xl p-4 sm:p-5 space-y-5">
+            <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 pb-3 border-b border-slate-800">
+              <h3 className="text-sm font-bold text-amber-400 uppercase tracking-wider">Step 2 · 打擊數據登錄</h3>
+
+              <div className="flex bg-slate-950 p-1 rounded-xl border border-slate-800">
+                <button
+                  type="button"
+                  onClick={() => setInputMode('pa')}
+                  className={`px-3 py-1.5 rounded-lg text-xs font-medium transition-all ${
+                    inputMode === 'pa'
+                      ? 'bg-emerald-600 text-white font-bold shadow'
+                      : 'text-slate-400 hover:text-slate-200'
+                  }`}
+                >
+                  模式 A：逐打席記錄 (推薦)
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setInputMode('quick')}
+                  className={`px-3 py-1.5 rounded-lg text-xs font-medium transition-all ${
+                    inputMode === 'quick'
+                      ? 'bg-amber-500 text-slate-950 font-bold shadow'
+                      : 'text-slate-400 hover:text-slate-200'
+                  }`}
+                >
+                  模式 B：快速計數器
+                </button>
+              </div>
+            </div>
+
+            {inputMode === 'pa' && (
+              <div className="space-y-3">
+                {plateAppearances.map((pa, index) => (
+                  <div
+                    key={pa.id}
+                    className="bg-slate-950/90 border border-slate-800 rounded-xl p-3.5 space-y-3"
+                  >
+                    <div className="flex flex-wrap items-center justify-between gap-2">
+                      <span className="text-xs font-bold font-mono text-emerald-400 bg-emerald-500/10 border border-emerald-500/30 px-2.5 py-1 rounded-lg">
+                        第 {index + 1} 打席 (PA #{index + 1})
+                      </span>
+
+                      <div className="flex items-center gap-2">
+                        <select
+                          value={pa.direction || 'CF'}
+                          onChange={(e) => updatePA(index, 'direction', e.target.value)}
+                          className="bg-slate-900 border border-slate-700 rounded-lg px-2.5 py-1 text-xs text-slate-200 focus:outline-none focus:border-emerald-500"
+                        >
+                          {SPRAY_DIRECTIONS.map((d) => (
+                            <option key={d.id} value={d.id}>
+                              落點：{d.label}
+                            </option>
+                          ))}
+                        </select>
+
+                        {plateAppearances.length > 1 && (
+                          <button
+                            type="button"
+                            onClick={() => removePA(index)}
+                            className="p-1.5 text-slate-500 hover:text-rose-400 rounded-lg hover:bg-slate-900"
+                            title="刪除此打席"
+                          >
+                            <Icon name="trash" className="w-4 h-4" />
+                          </button>
+                        )}
+                      </div>
+                    </div>
+
+                    {/* 14 種打席結果按鈕矩陣 */}
+                    <div className="grid grid-cols-4 sm:grid-cols-7 gap-1.5">
+                      {Object.entries(PA_OUTCOMES).map(([code, meta]) => {
+                        const selected = pa.result === code;
+                        return (
+                          <button
+                            type="button"
+                            key={code}
+                            onClick={() => updatePA(index, 'result', code)}
+                            className={`py-2 px-1 rounded-lg border text-center transition-all ${
+                              selected
+                                ? 'bg-emerald-600 border-emerald-400 text-white font-bold shadow-sm scale-[1.02]'
+                                : 'bg-slate-900/90 border-slate-800 text-slate-300 hover:border-slate-600'
+                            }`}
+                          >
+                            <div className="text-xs font-mono font-bold">{meta.short}</div>
+                            <div className="text-[10px] opacity-80 truncate">{meta.label}</div>
+                          </button>
+                        );
+                      })}
+                    </div>
+
+                    <input
+                      type="text"
+                      value={pa.note || ''}
+                      onChange={(e) => updatePA(index, 'note', e.target.value)}
+                      placeholder="單打席備註（例：抓第一球內角直球拉打、兩好球後選掉外角低滑球...）"
+                      className="w-full bg-slate-900/80 border border-slate-800 rounded-lg px-3 py-1.5 text-xs text-slate-200 placeholder:text-slate-600 focus:outline-none focus:border-emerald-500"
+                    />
+                  </div>
+                ))}
+
+                <button
+                  type="button"
+                  onClick={addPlateAppearance}
+                  className="w-full py-3 rounded-xl border border-dashed border-emerald-500/50 text-emerald-400 hover:bg-emerald-500/10 text-xs sm:text-sm font-bold flex items-center justify-center gap-2 transition-colors"
+                >
+                  <Icon name="plus" className="w-4 h-4" />
+                  新增第 {plateAppearances.length + 1} 打席
+                </button>
+              </div>
+            )}
+
+            {inputMode === 'quick' && (
+              <div className="space-y-4">
+                <p className="text-xs text-slate-400">
+                  點擊 <span className="text-white font-mono">+</span> / <span className="text-white font-mono">-</span> 調整本場各項結果次數，系統將自動計算總打席 (PA) 與打數 (AB)。
+                </p>
+                <div className="grid grid-cols-2 sm:grid-cols-4 lg:grid-cols-6 gap-2.5">
+                  {[
+                    { key: '1B',  label: '一壘安打 1B', color: 'text-emerald-400' },
+                    { key: '2B',  label: '二壘安打 2B', color: 'text-teal-300' },
+                    { key: '3B',  label: '三壘安打 3B', color: 'text-amber-300' },
+                    { key: 'HR',  label: '全壘打 HR',   color: 'text-orange-400' },
+                    { key: 'OUT', label: '一般出局 GO/FO', color: 'text-slate-300' },
+                    { key: 'SO',  label: '三振 SO',     color: 'text-rose-400' },
+                    { key: 'BB',  label: '四壞保送 BB', color: 'text-sky-300' },
+                    { key: 'IBB', label: '故意四壞 IBB', color: 'text-sky-300' },
+                    { key: 'HBP', label: '觸身球 HBP',  color: 'text-sky-300' },
+                    { key: 'SF',  label: '高飛犧牲 SF', color: 'text-purple-300' },
+                    { key: 'SH',  label: '犧牲觸擊 SH', color: 'text-purple-300' }
+                  ].map((item) => (
+                    <div
+                      key={item.key}
+                      className="bg-slate-950 border border-slate-800 rounded-xl p-3 flex flex-col items-center justify-between"
+                    >
+                      <span className="text-[11px] text-slate-400 mb-2 text-center">{item.label}</span>
+                      <div className="flex items-center gap-2.5">
+                        <button
+                          type="button"
+                          onClick={() => adjustQuickStat(item.key, -1)}
+                          className="w-8 h-8 rounded-lg bg-slate-800 hover:bg-slate-700 text-slate-200 flex items-center justify-center"
+                        >
+                          <Icon name="minus" className="w-3.5 h-3.5" />
+                        </button>
+                        <span className={`text-lg font-bold font-mono w-6 text-center ${item.color}`}>
+                          {quickStats[item.key]}
+                        </span>
+                        <button
+                          type="button"
+                          onClick={() => adjustQuickStat(item.key, 1)}
+                          className="w-8 h-8 rounded-lg bg-emerald-600/30 hover:bg-emerald-600/50 border border-emerald-500/40 text-emerald-200 flex items-center justify-center"
+                        >
+                          <Icon name="plus" className="w-3.5 h-3.5" />
+                        </button>
+                      </div>
+                    </div>
+                  ))}
+                </div>
+              </div>
+            )}
+
+            {/* 跑壘與得分計數器 (RBI / R / SB / CS) */}
+            <div className="pt-4 border-t border-slate-800">
+              <div className="text-xs font-semibold text-slate-400 mb-2.5">打點與跑壘貢獻 (兩模式共用)</div>
+              <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
+                {[
+                  { key: 'RBI', label: '打點 (RBI)',    color: 'text-amber-400' },
+                  { key: 'R',   label: '得分 (R)',      color: 'text-white' },
+                  { key: 'SB',  label: '盜壘成功 (SB)', color: 'text-emerald-400' },
+                  { key: 'CS',  label: '盜壘失敗 (CS)', color: 'text-rose-400' }
+                ].map((item) => (
+                  <div
+                    key={item.key}
+                    className="bg-slate-950/90 border border-slate-800 rounded-xl p-3 flex flex-col items-center justify-between gap-2"
+                  >
+                    <span className="text-xs text-slate-300 font-medium">{item.label}</span>
+                    <div className="flex items-center gap-2.5">
+                      <button
+                        type="button"
+                        onClick={() => adjustExtraStat(item.key, -1)}
+                        className="w-7 h-7 rounded-lg bg-slate-800 hover:bg-slate-700 text-slate-200 flex items-center justify-center"
+                      >
+                        <Icon name="minus" className="w-3.5 h-3.5" />
+                      </button>
+                      <span className={`text-lg font-bold font-mono w-5 text-center ${item.color}`}>
+                        {extraCounts[item.key]}
+                      </span>
+                      <button
+                        type="button"
+                        onClick={() => adjustExtraStat(item.key, 1)}
+                        className="w-7 h-7 rounded-lg bg-slate-800 hover:bg-slate-700 text-white flex items-center justify-center"
+                      >
+                        <Icon name="plus" className="w-3.5 h-3.5" />
+                      </button>
+                    </div>
+                  </div>
+                ))}
+              </div>
+            </div>
+
+            {/* 本場即時打擊數據預覽列 */}
+            <div className="bg-gradient-to-r from-slate-950 via-emerald-950/30 to-slate-950 border border-emerald-500/30 rounded-xl p-3.5 flex flex-wrap items-center justify-between gap-3">
+              <div className="flex items-center gap-2 text-xs font-bold text-emerald-300">
+                <Icon name="target" className="w-4 h-4 text-orange-400" />
+                <span>本場數據即時預覽：</span>
+              </div>
+              <div className="flex flex-wrap items-center gap-3 sm:gap-5 text-xs font-mono">
+                <span>PA: <strong className="text-white">{previewStats.PA}</strong></span>
+                <span>AB: <strong className="text-white">{previewStats.AB}</strong></span>
+                <span>H: <strong className="text-emerald-400">{previewStats.H}</strong></span>
+                <span>AVG: <strong className="text-emerald-400">{previewStats.avgStr}</strong></span>
+                <span>OBP: <strong className="text-sky-400">{previewStats.obpStr}</strong></span>
+                <span>SLG: <strong className="text-orange-400">{previewStats.slgStr}</strong></span>
+                <span>OPS: <strong className="text-amber-400">{previewStats.opsStr}</strong></span>
+              </div>
+            </div>
+          </div>
+
+          {/* Step 3: 賽後總結與儲存 */}
+          <div className="bg-slate-900/90 border border-slate-800 rounded-2xl p-4 sm:p-5 space-y-4">
+            <div>
+              <label className="block text-xs font-bold text-amber-400 uppercase tracking-wider mb-2">
+                Step 3 · 賽後總結與關鍵時刻心得
+              </label>
+              <textarea
+                rows={3}
+                value={notes}
+                onChange={(e) => setNotes(e.target.value)}
+                placeholder="記錄本場比賽面對投手的調整心得、擊球感覺或關鍵時刻表現..."
+                className="w-full bg-slate-950 border border-slate-700 rounded-xl p-3 text-sm text-slate-100 placeholder:text-slate-600 focus:outline-none focus:border-emerald-500"
+              />
+            </div>
+
+            <div className="flex items-center justify-end gap-3 pt-2">
+              <button
+                type="button"
+                onClick={onCancel}
+                className="px-5 py-2.5 rounded-xl text-sm font-medium bg-slate-800 text-slate-300 hover:bg-slate-700"
+              >
+                取消
+              </button>
+              <button
+                type="submit"
+                className="px-6 py-2.5 rounded-xl text-sm font-bold bg-emerald-600 hover:bg-emerald-500 text-white shadow-lg shadow-emerald-950/80 flex items-center gap-2 transition-all"
+              >
+                <Icon name="check" className="w-4 h-4" />
+                {initialGame ? '儲存變更' : '儲存比賽紀錄'}
+              </button>
+            </div>
+          </div>
+        </form>
+      );
+    }
+
+    /**
+     * ============================================================================
+     * 7. 雲端與備份設定彈窗 (Cloud Sync & JSON Backup Modal)
+     * ============================================================================
+     */
+    function CloudSettingsModal({ isOpen, onClose, cloudService, config, onUpdateConfig, games, onReplaceGames, showToast, setSyncStatus }) {
+      const [mode, setMode] = useState(config.mode || 'local');
+      const [endpointUrl, setEndpointUrl] = useState(config.endpointUrl || '');
+      const [apiKey, setApiKey] = useState(config.apiKey || '');
+      const [syncing, setSyncing] = useState(false);
+
+      useEffect(() => {
+        if (isOpen) {
+          setMode(config.mode || 'local');
+          setEndpointUrl(config.endpointUrl || '');
+          setApiKey(config.apiKey || '');
+        }
+      }, [isOpen, config]);
+
+      if (!isOpen) return null;
+
+      const handleSaveConfig = () => {
+        const nextCfg = {
+          mode,
+          endpointUrl: endpointUrl.trim(),
+          apiKey: apiKey.trim(),
+          autoSync: true
+        };
+        onUpdateConfig(nextCfg);
+        showToast('儲存模式設定已更新！', 'success');
+      };
+
+      const handleSync = async (direction) => {
+        onUpdateConfig({
+          mode,
+          endpointUrl: endpointUrl.trim(),
+          apiKey: apiKey.trim(),
+          autoSync: true
+        });
+        setSyncing(true);
+        setSyncStatus({ state: 'syncing', text: direction === 'push' ? '上傳雲端中...' : '拉取雲端中...' });
+        try {
+          const res = await cloudService.syncAll(games, direction);
+          if (direction === 'pull' && res.records) {
+            onReplaceGames(res.records);
+          }
+          setSyncStatus({ state: 'synced', text: '雲端已同步' });
+          showToast(res.message, 'success');
+        } catch (err) {
+          setSyncStatus({ state: 'error', text: '同步異常' });
+          showToast(err.message || '雲端同步失敗', 'warning');
+        } finally {
+          setSyncing(false);
+        }
+      };
+
+      const handleExportJSON = () => {
+        const payload = {
+          app: 'My Batting Log Web',
+          version: '1.0.0',
+          exportedAt: new Date().toISOString(),
+          totalGames: games.length,
+          records: games
+        };
+        const blob = new Blob([JSON.stringify(payload, null, 2)], { type: 'application/json' });
+        const url = URL.createObjectURL(blob);
+        const a = document.createElement('a');
+        a.href = url;
+        a.download = `my-batting-log-${new Date().toISOString().slice(0, 10)}.json`;
+        a.click();
+        URL.revokeObjectURL(url);
+        showToast(`已匯出 ${games.length} 筆比賽紀錄 JSON 備份檔`, 'success');
+      };
+
+      const handleImportJSON = (e) => {
+        const file = e.target.files?.[0];
+        if (!file) return;
+        const reader = new FileReader();
+        reader.onload = (evt) => {
+          try {
+            const parsed = JSON.parse(evt.target.result);
+            const imported = Array.isArray(parsed) ? parsed : parsed.records;
+            if (!Array.isArray(imported)) throw new Error('JSON 格式不符，找不到 records 陣列');
+            onReplaceGames(imported);
+            showToast(`成功匯入 ${imported.length} 筆比賽紀錄！`, 'success');
+          } catch (err) {
+            showToast(`匯入失敗：${err.message}`, 'warning');
+          }
+        };
+        reader.readAsText(file);
+        e.target.value = '';
+      };
+
+      return (
+        <div className="fixed inset-0 z-50 bg-black/80 backdrop-blur-sm flex items-center justify-center p-4 overflow-y-auto">
+          <div className="bg-slate-900 border border-slate-700 rounded-2xl max-w-2xl w-full p-5 sm:p-6 shadow-2xl space-y-5 my-8 animate-fadeIn">
+            <div className="flex items-center justify-between pb-3 border-b border-slate-800">
+              <div className="flex items-center gap-2.5">
+                <div className="w-9 h-9 rounded-xl bg-emerald-500/15 border border-emerald-500/30 flex items-center justify-center text-emerald-400">
+                  <Icon name="cloud" className="w-5 h-5" />
+                </div>
+                <div>
+                  <h3 className="text-base sm:text-lg font-bold text-white">雲端與備份設定 (CloudDataService)</h3>
+                  <p className="text-xs text-slate-400">切換本機離線儲存或串接 Google Apps Script / REST API</p>
+                </div>
+              </div>
+              <button onClick={onClose} className="p-1.5 rounded-lg text-slate-400 hover:text-white hover:bg-slate-800">
+                <Icon name="x" className="w-5 h-5" />
+              </button>
+            </div>
+
+            {/* 儲存模式選擇 */}
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+              <div
+                onClick={() => setMode('local')}
+                className={`p-3.5 rounded-xl border cursor-pointer transition-all ${
+                  mode === 'local' ? 'bg-emerald-950/40 border-emerald-500' : 'bg-slate-950 border-slate-800 hover:border-slate-700'
+                }`}
+              >
+                <div className="font-bold text-sm text-white flex items-center justify-between">
+                  <span>本機離線儲存 (LocalStorage)</span>
+                  {mode === 'local' && <span className="text-[10px] px-2 py-0.5 rounded bg-emerald-500 text-slate-950 font-bold">目前使用</span>}
+                </div>
+                <p className="text-xs text-slate-400 mt-1">自動保存於目前瀏覽器，關閉分頁或重新整理資料皆不會遺失。</p>
+              </div>
+
+              <div
+                onClick={() => setMode('cloud_api')}
+                className={`p-3.5 rounded-xl border cursor-pointer transition-all ${
+                  mode === 'cloud_api' ? 'bg-amber-950/30 border-amber-500' : 'bg-slate-950 border-slate-800 hover:border-slate-700'
+                }`}
+              >
+                <div className="font-bold text-sm text-white flex items-center justify-between">
+                  <span>雲端 API 同步模式</span>
+                  {mode === 'cloud_api' && <span className="text-[10px] px-2 py-0.5 rounded bg-amber-500 text-slate-950 font-bold">已啟用</span>}
+                </div>
+                <p className="text-xs text-slate-400 mt-1">支援 Google Apps Script 試算表網頁應用程式或自訂 JSON REST Endpoint。</p>
+              </div>
+            </div>
+
+            {/* 雲端 API 設定表單 */}
+            {mode === 'cloud_api' && (
+              <div className="bg-slate-950 border border-slate-800 rounded-xl p-4 space-y-3">
+                <div>
+                  <label className="block text-xs text-slate-400 mb-1">Google Apps Script 網址或 REST API Endpoint *</label>
+                  <input
+                    type="url"
+                    value={endpointUrl}
+                    onChange={(e) => setEndpointUrl(e.target.value)}
+                    placeholder="https://script.google.com/macros/s/您的腳本ID/exec"
+                    className="w-full bg-slate-900 border border-slate-700 rounded-lg px-3 py-2 text-xs text-white font-mono focus:outline-none focus:border-amber-500"
+                  />
+                </div>
+                <div>
+                  <label className="block text-xs text-slate-400 mb-1">驗證金鑰 / API Key (選填)</label>
+                  <input
+                    type="password"
+                    value={apiKey}
+                    onChange={(e) => setApiKey(e.target.value)}
+                    placeholder="選填，若後端有設定存取密碼可在此輸入"
+                    className="w-full bg-slate-900 border border-slate-700 rounded-lg px-3 py-2 text-xs text-white font-mono focus:outline-none focus:border-amber-500"
+                  />
+                </div>
+                <div className="flex flex-wrap gap-2 pt-1">
+                  <button
+                    type="button"
+                    disabled={syncing}
+                    onClick={() => handleSync('push')}
+                    className="px-3.5 py-2 rounded-lg text-xs font-bold bg-amber-500 hover:bg-amber-400 text-slate-950 flex items-center gap-1.5"
+                  >
+                    <Icon name="upload" className="w-3.5 h-3.5" />
+                    {syncing ? '處理中...' : '立即同步至雲端 (Push)'}
+                  </button>
+                  <button
+                    type="button"
+                    disabled={syncing}
+                    onClick={() => handleSync('pull')}
+                    className="px-3.5 py-2 rounded-lg text-xs font-bold bg-sky-500/20 hover:bg-sky-500/30 text-sky-300 border border-sky-500/40 flex items-center gap-1.5"
+                  >
+                    <Icon name="download" className="w-3.5 h-3.5" />
+                    從雲端拉取資料 (Pull)
+                  </button>
+                </div>
+              </div>
+            )}
+
+            {/* JSON 備份與還原 */}
+            <div className="bg-slate-950/80 border border-slate-800 rounded-xl p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+              <div>
+                <div className="text-xs font-bold text-white">JSON 檔案本機備份與還原</div>
+                <p className="text-[11px] text-slate-400 mt-0.5">可隨時將所有打擊紀錄匯出成 JSON 檔保存，或跨裝置匯入還原。</p>
+              </div>
+              <div className="flex items-center gap-2 shrink-0">
+                <button
+                  type="button"
+                  onClick={handleExportJSON}
+                  className="px-3 py-2 rounded-lg text-xs font-bold bg-slate-800 hover:bg-slate-700 text-emerald-300 border border-slate-700 flex items-center gap-1.5"
+                >
+                  <Icon name="download" className="w-3.5 h-3.5" />
+                  匯出 JSON
+                </button>
+                <label className="px-3 py-2 rounded-lg text-xs font-bold bg-slate-800 hover:bg-slate-700 text-amber-300 border border-slate-700 flex items-center gap-1.5 cursor-pointer">
+                  <Icon name="upload" className="w-3.5 h-3.5" />
+                  匯入 JSON
+                  <input type="file" accept=".json,application/json" onChange={handleImportJSON} className="hidden" />
+                </label>
+              </div>
+            </div>
+
+            <div className="flex items-center justify-end gap-2 pt-2 border-t border-slate-800">
+              <button
+                type="button"
+                onClick={onClose}
+                className="px-4 py-2 rounded-xl text-xs font-medium bg-slate-800 text-slate-300 hover:bg-slate-700"
+              >
+                關閉
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  handleSaveConfig();
+                  onClose();
+                }}
+                className="px-5 py-2 rounded-xl text-xs font-bold bg-emerald-600 hover:bg-emerald-500 text-white"
+              >
+                儲存設定
+              </button>
+            </div>
+          </div>
+        </div>
+      );
+    }
+
+    /**
+     * ============================================================================
+     * 8. 主應用程式 (Main App)
+     * ============================================================================
+     */
+    function App() {
+      const [cloudService] = useState(() => new CloudDataService(SAMPLE_GAMES));
+      const [games, setGames] = useState(() => cloudService.records);
+      const [cloudConfig, setCloudConfig] = useState(() => cloudService.getConfig());
+
+      const [activeTab, setActiveTab] = useState('dashboard'); // 'dashboard' | 'add' | 'logs'
+      const [editingGame, setEditingGame] = useState(null);
+      const [isCloudModalOpen, setIsCloudModalOpen] = useState(false);
+
+      const [syncStatus, setSyncStatus] = useState(() => ({
+        state: cloudService.getConfig().mode === 'cloud_api' ? 'synced' : 'local',
+        text: cloudService.getConfig().mode === 'cloud_api' ? '雲端模式' : '本機已儲存'
+      }));
+
+      // 通知橫幅與自訂確認視窗
+      const [toast, setToast] = useState(null);
+      const [confirmModal, setConfirmModal] = useState(null);
+
+      const showToast = useCallback((message, type = 'success') => {
+        setToast({ message, type, id: Date.now() });
+      }, []);
+
+      useEffect(() => {
+        if (!toast) return;
+        const timer = setTimeout(() => setToast(null), 3400);
+        return () => clearTimeout(timer);
+      }, [toast]);
+
+      // Dashboard 篩選狀態
+      const [dashTimeScope, setDashTimeScope] = useState('career'); // 'career' | 'this_year' | 'year'
+      const [dashSelectedYear, setDashSelectedYear] = useState('2026');
+      const [dashGameType, setDashGameType] = useState('all');
+      const [chartTrendMode, setChartTrendMode] = useState('game');
+
+      // Game Logs 進階查詢篩選狀態
+      const [logKeyword, setLogKeyword] = useState('');
+      const [logGameType, setLogGameType] = useState('all');
+      const [logResultFilter, setLogResultFilter] = useState('all');
+      const [logDateFrom, setLogDateFrom] = useState('');
+      const [logDateTo, setLogDateTo] = useState('');
+      const [expandedGameIds, setExpandedGameIds] = useState({});
+
+      const availableYears = useMemo(() => {
+        const years = new Set(['2026', '2025']);
+        games.forEach((g) => {
+          if (g.date && g.date.length >= 4) years.add(g.date.slice(0, 4));
+        });
+        return Array.from(years).sort((a, b) => b.localeCompare(a));
+      }, [games]);
+
+      const filteredDashboardGames = useMemo(() => {
+        const currentYear = String(new Date().getFullYear());
+        return games.filter((g) => {
+          if (dashGameType !== 'all' && g.gameType !== dashGameType) return false;
+          if (dashTimeScope === 'this_year') return (g.date || '').startsWith(currentYear);
+          if (dashTimeScope === 'year') return (g.date || '').startsWith(dashSelectedYear);
+          return true;
+        });
+      }, [games, dashGameType, dashTimeScope, dashSelectedYear]);
+
+      const dashboardStats = useMemo(() => calculateBattingStats(filteredDashboardGames), [filteredDashboardGames]);
+
+      const filteredLogGames = useMemo(() => {
+        return games
+          .filter((g) => {
+            if (logGameType !== 'all' && g.gameType !== logGameType) return false;
+            if (logResultFilter !== 'all' && g.result !== logResultFilter) return false;
+            if (logDateFrom && g.date < logDateFrom) return false;
+            if (logDateTo && g.date > logDateTo) return false;
+            if (logKeyword.trim() !== '') {
+              const kw = logKeyword.trim().toLowerCase();
+              const inOpp = (g.opponent || '').toLowerCase().includes(kw);
+              const inLoc = (g.location || '').toLowerCase().includes(kw);
+              const inLeague = (g.league || '').toLowerCase().includes(kw);
+              const inNote = (g.notes || '').toLowerCase().includes(kw);
+              const inPA = Array.isArray(g.plateAppearances)
+                ? g.plateAppearances.some((p) => (p.note || '').toLowerCase().includes(kw))
+                : false;
+              if (!inOpp && !inLoc && !inLeague && !inNote && !inPA) return false;
+            }
+            return true;
+          })
+          .sort((a, b) => (b.date || '').localeCompare(a.date || ''));
+      }, [games, logGameType, logResultFilter, logDateFrom, logDateTo, logKeyword]);
+
+      const handleSaveGame = async (gamePayload) => {
+        setSyncStatus({ state: 'syncing', text: '儲存中...' });
+        try {
+          if (editingGame) {
+            await cloudService.updateRecord({ ...gamePayload, id: editingGame.id });
+            setGames([...cloudService.records]);
+            showToast('比賽紀錄已更新並完成計算！', 'success');
+          } else {
+            await cloudService.saveRecord(gamePayload);
+            setGames([...cloudService.records]);
+            showToast('新比賽紀錄已成功儲存！', 'success');
+          }
+          setSyncStatus({
+            state: cloudConfig.mode === 'cloud_api' ? 'synced' : 'local',
+            text: cloudConfig.mode === 'cloud_api' ? '雲端已同步' : '本機已儲存'
+          });
+          setEditingGame(null);
+          setActiveTab('logs');
+        } catch (err) {
+          setGames([...cloudService.records]);
+          setSyncStatus({ state: 'error', text: '本機已存/雲端異常' });
+          showToast(`本機已保存，但雲端同步失敗：${err.message}`, 'warning');
+          setEditingGame(null);
+          setActiveTab('logs');
+        }
+      };
+
+      const requestDeleteGame = (game) => {
+        setConfirmModal({
+          title: '確認刪除此場比賽紀錄？',
+          description: `即將刪除 ${game.date} 對戰「${game.opponent}」的打擊紀錄，此操作將重新計算您的生涯與年度打擊數據。`,
+          confirmText: '確認刪除',
+          onConfirm: async () => {
+            setConfirmModal(null);
+            try {
+              await cloudService.deleteRecord(game.id);
+              setGames([...cloudService.records]);
+              showToast('已刪除該場比賽紀錄', 'info');
+            } catch (err) {
+              setGames([...cloudService.records]);
+              showToast(`已從本機移除，但雲端刪除失敗：${err.message}`, 'warning');
+            }
+          }
+        });
+      };
+
+      const handleClearSampleGames = () => {
+        const sampleCount = games.filter((g) => g.isSample).length;
+        if (sampleCount === 0) return;
+        setConfirmModal({
+          title: '一鍵清除範例比賽資料',
+          description: `系統偵測到 ${sampleCount} 筆內建台灣棒壘球範例紀錄。清除後將完整保留您自行新增的所有比賽紀錄。`,
+          confirmText: '立即清除範例',
+          onConfirm: () => {
+            const remaining = games.filter((g) => !g.isSample);
+            cloudService.replaceAll(remaining);
+            setGames(remaining);
+            setConfirmModal(null);
+            showToast(`已成功清除 ${sampleCount} 筆範例資料`, 'success');
+          }
+        });
+      };
+
+      const handleRestoreSampleGames = () => {
+        const nonSamples = games.filter((g) => !g.isSample);
+        const merged = [...SAMPLE_GAMES, ...nonSamples];
+        cloudService.replaceAll(merged);
+        setGames(merged);
+        showToast('已重新載入 5 筆台灣棒壘球範例比賽資料', 'success');
+      };
+
+      return (
+        <div className="min-h-screen bg-[#070b14] text-slate-100 flex flex-col pb-24 md:pb-10">
+          {/* 頂部記分板導覽列 */}
+          <header className="sticky top-0 z-30 bg-[#0b1120]/95 backdrop-blur-md border-b border-slate-800/90 shadow-lg shadow-black/40">
+            <div className="max-w-6xl mx-auto px-4 h-16 flex items-center justify-between gap-3">
+              {/* Brand */}
+              <div
+                onClick={() => {
+                  setEditingGame(null);
+                  setActiveTab('dashboard');
+                }}
+                className="flex items-center gap-3 cursor-pointer group"
+              >
+                <div className="w-10 h-10 rounded-xl bg-gradient-to-br from-emerald-500 via-emerald-600 to-teal-800 flex items-center justify-center shadow-md shadow-emerald-950/60 border border-emerald-400/30 group-hover:scale-105 transition-transform">
+                  <Icon name="baseball" className="w-6 h-6 text-white" />
+                </div>
+                <div>
+                  <h1 className="font-bold text-base sm:text-lg tracking-tight text-white flex items-center gap-2">
+                    My Batting Log
+                    <span className="text-amber-400 font-mono text-[11px] px-1.5 py-0.5 rounded bg-amber-500/10 border border-amber-500/30">
+                      WEB
+                    </span>
+                  </h1>
+                  <p className="text-[11px] text-slate-400 hidden sm:block">棒壘球打擊數據紀錄與生涯分析</p>
+                </div>
+              </div>
+
+              {/* Desktop 分頁按鈕 */}
+              <nav className="hidden md:flex items-center bg-slate-900/90 p-1 rounded-xl border border-slate-800">
+                {[
+                  { id: 'dashboard', label: '數據總覽', icon: 'chart' },
+                  { id: 'add',       label: editingGame ? '編輯比賽' : '新增比賽', icon: 'plusCircle' },
+                  { id: 'logs',      label: `比賽紀錄 (${games.length})`, icon: 'list' }
+                ].map((tab) => {
+                  const isActive = activeTab === tab.id;
+                  return (
+                    <button
+                      key={tab.id}
+                      onClick={() => {
+                        if (tab.id !== 'add') setEditingGame(null);
+                        setActiveTab(tab.id);
+                      }}
+                      className={`flex items-center gap-2 px-4 py-2 rounded-lg text-sm font-medium transition-all ${
+                        isActive
+                          ? 'bg-emerald-600 text-white shadow-sm shadow-emerald-950'
+                          : 'text-slate-400 hover:text-slate-100 hover:bg-slate-800/70'
+                      }`}
+                    >
+                      <Icon name={tab.icon} className="w-4 h-4" />
+                      <span>{tab.label}</span>
+                    </button>
+                  );
+                })}
+              </nav>
+
+              {/* 右上角：雲端與備份設定按鈕 */}
+              <button
+                onClick={() => setIsCloudModalOpen(true)}
+                className={`flex items-center gap-1.5 px-3 py-1.5 rounded-full text-xs font-medium border transition-colors ${
+                  syncStatus.state === 'synced'
+                    ? 'bg-emerald-500/15 text-emerald-300 border-emerald-500/40'
+                    : syncStatus.state === 'error'
+                    ? 'bg-rose-500/15 text-rose-300 border-rose-500/40'
+                    : 'bg-slate-800/90 text-slate-200 border-slate-700 hover:border-amber-500/50'
+                }`}
+              >
+                <Icon name={cloudConfig.mode === 'cloud_api' ? 'wifi' : 'database'} className="w-3.5 h-3.5 text-amber-400" />
+                <span>雲端與備份</span>
+              </button>
+            </div>
+          </header>
+
+          {/* 主內容區域 */}
+          <main className="flex-1 max-w-6xl w-full mx-auto px-4 pt-6">
+            {/* =================================================================
+                視圖 1：數據總覽儀表板 (Dashboard)
+            ================================================================= */}
+            {activeTab === 'dashboard' && (
+              <div className="space-y-6 animate-fadeIn">
+                {/* 篩選控制列 */}
+                <div className="bg-slate-900/80 border border-slate-800 rounded-2xl p-4 flex flex-col lg:flex-row lg:items-center justify-between gap-4">
+                  <div className="flex flex-wrap items-center gap-2">
+                    <span className="text-xs font-medium text-slate-400 mr-1 flex items-center gap-1">
+                      <Icon name="calendar" className="w-3.5 h-3.5 text-emerald-400" />
+                      統計區間：
+                    </span>
+                    {[
+                      { id: 'career', label: '生涯總計' },
+                      { id: 'this_year', label: '本年度 (2026)' },
+                      { id: 'year', label: '依年份篩選' }
+                    ].map((scope) => (
+                      <button
+                        key={scope.id}
+                        onClick={() => setDashTimeScope(scope.id)}
+                        className={`px-3 py-1.5 rounded-lg text-xs font-medium transition-all ${
+                          dashTimeScope === scope.id
+                            ? 'bg-amber-500 text-slate-950 font-bold shadow-sm'
+                            : 'bg-slate-800 text-slate-300 hover:bg-slate-700'
+                        }`}
+                      >
+                        {scope.label}
+                      </button>
+                    ))}
+                    {dashTimeScope === 'year' && (
+                      <select
+                        value={dashSelectedYear}
+                        onChange={(e) => setDashSelectedYear(e.target.value)}
+                        className="bg-slate-950 border border-amber-500/50 text-amber-300 text-xs rounded-lg px-2.5 py-1.5 font-mono focus:outline-none"
+                      >
+                        {availableYears.map((yr) => (
+                          <option key={yr} value={yr}>{yr} 年賽季</option>
+                        ))}
+                      </select>
+                    )}
+                  </div>
+
+                  <div className="flex flex-wrap items-center gap-1.5">
+                    <span className="text-xs font-medium text-slate-400 mr-1">比賽型態：</span>
+                    {[
+                      { id: 'all', label: '全部型態' },
+                      { id: 'baseball', label: '棒球' },
+                      { id: 'slowpitch', label: '慢速壘球' },
+                      { id: 'fastpitch', label: '快速壘球' }
+                    ].map((gt) => (
+                      <button
+                        key={gt.id}
+                        onClick={() => setDashGameType(gt.id)}
+                        className={`px-3 py-1.5 rounded-lg text-xs font-medium transition-all ${
+                          dashGameType === gt.id
+                            ? 'bg-emerald-600 text-white shadow-sm'
+                            : 'bg-slate-800/80 text-slate-300 hover:bg-slate-700'
+                        }`}
+                      >
+                        {gt.label}
+                      </button>
+                    ))}
+                  </div>
+                </div>
+
+                {/* 四大核心打擊指標記分板 (AVG / OBP / SLG / OPS) */}
+                <div className="grid grid-cols-2 lg:grid-cols-4 gap-3 sm:gap-4">
+                  {[
+                    {
+                      code: 'AVG',
+                      title: '打擊率',
+                      value: dashboardStats.avgStr,
+                      sub: `${dashboardStats.H} 安打 / ${dashboardStats.AB} 打數`,
+                      accent: 'from-emerald-500/20 to-slate-900 border-emerald-500/40',
+                      numColor: 'text-emerald-400'
+                    },
+                    {
+                      code: 'OBP',
+                      title: '上壘率',
+                      value: dashboardStats.obpStr,
+                      sub: `含 ${dashboardStats.BB} 保送 / ${dashboardStats.HBP} 觸身`,
+                      accent: 'from-sky-500/20 to-slate-900 border-sky-500/40',
+                      numColor: 'text-sky-400'
+                    },
+                    {
+                      code: 'SLG',
+                      title: '長打率',
+                      value: dashboardStats.slgStr,
+                      sub: `總壘打數 ${dashboardStats.TB} TB`,
+                      accent: 'from-orange-500/20 to-slate-900 border-orange-500/40',
+                      numColor: 'text-orange-400'
+                    },
+                    {
+                      code: 'OPS',
+                      title: '整體攻擊指數',
+                      value: dashboardStats.opsStr,
+                      sub: 'OBP + SLG 綜合火力',
+                      accent: 'from-amber-500/25 to-slate-900 border-amber-500/50',
+                      numColor: 'text-amber-400'
+                    }
+                  ].map((kpi) => (
+                    <div
+                      key={kpi.code}
+                      className={`bg-gradient-to-br ${kpi.accent} border rounded-2xl p-4 sm:p-5 relative overflow-hidden shadow-lg`}
+                    >
+                      <div className="flex items-center justify-between mb-1">
+                        <span className="text-xs font-bold tracking-wider uppercase text-slate-300">{kpi.code}</span>
+                        <span className="text-xs text-slate-400">{kpi.title}</span>
+                      </div>
+                      <div className={`text-3xl sm:text-4xl lg:text-5xl font-black font-mono tracking-tight my-1 ${kpi.numColor}`}>
+                        {kpi.value}
+                      </div>
+                      <div className="text-[11px] sm:text-xs text-slate-400 truncate">{kpi.sub}</div>
+                    </div>
+                  ))}
+                </div>
+
+                {/* 完整 16 項累積打擊數據統計 (PA, AB, R, H, 1B, 2B, 3B, HR, RBI, BB, HBP, SO, SB, CS, SF, SH) */}
+                <div className="bg-slate-900/90 border border-slate-800 rounded-2xl p-4 sm:p-5">
+                  <div className="flex items-center justify-between mb-4">
+                    <h2 className="text-sm sm:text-base font-bold text-white flex items-center gap-2">
+                      <Icon name="trophy" className="w-4 h-4 text-amber-400" />
+                      完整累積打擊數據統計 (出賽 {dashboardStats.G} 場)
+                    </h2>
+                    <span className="text-xs text-slate-400 font-mono">16 項完整紀錄指標</span>
+                  </div>
+
+                  <div className="grid grid-cols-4 sm:grid-cols-8 gap-2 sm:gap-2.5">
+                    {[
+                      { label: '打席 PA',   val: dashboardStats.PA,   highlight: true },
+                      { label: '打數 AB',   val: dashboardStats.AB,   highlight: true },
+                      { label: '得分 R',    val: dashboardStats.R },
+                      { label: '安打 H',    val: dashboardStats.H,    highlight: true, color: 'text-emerald-400' },
+                      { label: '一安 1B',   val: dashboardStats['1B'] },
+                      { label: '二安 2B',   val: dashboardStats['2B'], color: 'text-teal-300' },
+                      { label: '三安 3B',   val: dashboardStats['3B'], color: 'text-amber-300' },
+                      { label: '全壘打 HR', val: dashboardStats.HR,   color: 'text-orange-400' },
+                      { label: '打點 RBI',  val: dashboardStats.RBI,  highlight: true, color: 'text-amber-400' },
+                      { label: '保送 BB',   val: dashboardStats.BB,   color: 'text-sky-300' },
+                      { label: '觸身 HBP',  val: dashboardStats.HBP,  color: 'text-sky-300' },
+                      { label: '三振 SO',   val: dashboardStats.SO,   color: 'text-rose-400' },
+                      { label: '盜壘 SB',   val: dashboardStats.SB,   color: 'text-emerald-300' },
+                      { label: '盜死 CS',   val: dashboardStats.CS,   color: 'text-rose-300' },
+                      { label: '高飛犧 SF', val: dashboardStats.SF },
+                      { label: '犧牲觸 SH', val: dashboardStats.SH }
+                    ].map((stat) => (
+                      <div
+                        key={stat.label}
+                        className={`rounded-xl p-2.5 text-center border ${
+                          stat.highlight
+                            ? 'bg-slate-950/90 border-slate-700/90'
+                            : 'bg-slate-950/50 border-slate-800/80'
+                        }`}
+                      >
+                        <div className="text-[11px] text-slate-400 mb-0.5 truncate">{stat.label}</div>
+                        <div className={`text-lg sm:text-xl font-bold font-mono ${stat.color || 'text-slate-100'}`}>
+                          {stat.val}
+                        </div>
+                      </div>
+                    ))}
+                  </div>
+                </div>
+
+                {/* 視覺化分析圖表區 */}
+                <div className="grid grid-cols-1 lg:grid-cols-12 gap-5">
+                  <div className="lg:col-span-7 bg-slate-900/90 border border-slate-800 rounded-2xl p-4 sm:p-5">
+                    <div className="flex flex-wrap items-center justify-between gap-2 mb-4">
+                      <h3 className="text-sm sm:text-base font-bold text-white flex items-center gap-2">
+                        <Icon name="trendingUp" className="w-4 h-4 text-emerald-400" />
+                        打擊手感走勢分析 (AVG & OPS)
+                      </h3>
+                      <div className="flex bg-slate-950 p-0.5 rounded-lg border border-slate-800 text-xs">
+                        <button
+                          onClick={() => setChartTrendMode('game')}
+                          className={`px-2.5 py-1 rounded-md transition-colors ${
+                            chartTrendMode === 'game' ? 'bg-slate-800 text-white font-medium' : 'text-slate-400'
+                          }`}
+                        >
+                          逐場走勢
+                        </button>
+                        <button
+                          onClick={() => setChartTrendMode('monthly')}
+                          className={`px-2.5 py-1 rounded-md transition-colors ${
+                            chartTrendMode === 'monthly' ? 'bg-slate-800 text-white font-medium' : 'text-slate-400'
+                          }`}
+                        >
+                          逐月趨勢
+                        </button>
+                      </div>
+                    </div>
+                    <PerformanceTrendChart games={filteredDashboardGames} mode={chartTrendMode} />
+                  </div>
+
+                  <div className="lg:col-span-5 bg-slate-900/90 border border-slate-800 rounded-2xl p-4 sm:p-5">
+                    <h3 className="text-sm sm:text-base font-bold text-white flex items-center gap-2 mb-4">
+                      <Icon name="target" className="w-4 h-4 text-orange-400" />
+                      火力分佈與擊球落點圖
+                    </h3>
+                    <HitDistributionCard stats={dashboardStats} />
+                  </div>
+                </div>
+              </div>
+            )}
+
+            {/* =================================================================
+                視圖 2：新增 / 編輯比賽紀錄 (Add / Edit Game)
+            ================================================================= */}
+            {activeTab === 'add' && (
+              <GameEditorForm
+                initialGame={editingGame}
+                onSave={handleSaveGame}
+                onCancel={() => {
+                  setEditingGame(null);
+                  setActiveTab('logs');
+                }}
+              />
+            )}
+
+            {/* =================================================================
+                視圖 3：比賽紀錄列表與進階查詢 (Game Logs)
+            ================================================================= */}
+            {activeTab === 'logs' && (
+              <div className="space-y-5 animate-fadeIn">
+                <div className="flex flex-wrap items-center justify-between gap-3">
+                  <div>
+                    <h2 className="text-lg sm:text-xl font-bold text-white flex items-center gap-2">
+                      <Icon name="list" className="w-5 h-5 text-emerald-400" />
+                      比賽紀錄與進階查詢
+                    </h2>
+                    <p className="text-xs text-slate-400 mt-0.5">
+                      支援關鍵字搜尋對手、球場與打席備註，點擊卡片可展開逐打席明細
+                    </p>
+                  </div>
+
+                  <div className="flex items-center gap-2">
+                    {games.some((g) => g.isSample) ? (
+                      <button
+                        onClick={handleClearSampleGames}
+                        className="px-3.5 py-2 rounded-xl text-xs font-bold bg-rose-500/15 text-rose-300 border border-rose-500/40 hover:bg-rose-500/25 transition-colors flex items-center gap-1.5"
+                      >
+                        <Icon name="trash" className="w-3.5 h-3.5" />
+                        一鍵清除範例資料
+                      </button>
+                    ) : (
+                      <button
+                        onClick={handleRestoreSampleGames}
+                        className="px-3 py-2 rounded-xl text-xs font-medium bg-slate-800 text-slate-300 border border-slate-700 hover:bg-slate-700 transition-colors flex items-center gap-1.5"
+                      >
+                        <Icon name="sparkles" className="w-3.5 h-3.5 text-amber-400" />
+                        載入範例資料
+                      </button>
+                    )}
+
+                    <button
+                      onClick={() => {
+                        setEditingGame(null);
+                        setActiveTab('add');
+                      }}
+                      className="px-4 py-2 rounded-xl text-xs sm:text-sm font-bold bg-emerald-600 hover:bg-emerald-500 text-white shadow-md shadow-emerald-950/60 transition-colors flex items-center gap-1.5"
+                    >
+                      <Icon name="plusCircle" className="w-4 h-4" />
+                      新增比賽
+                    </button>
+                  </div>
+                </div>
+
+                {/* 多條件查詢篩選器 */}
+                <div className="bg-slate-900/90 border border-slate-800 rounded-2xl p-4 space-y-3">
+                  <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3">
+                    <div className="relative sm:col-span-2">
+                      <span className="text-slate-400 absolute left-3 top-1/2 -translate-y-1/2">
+                        <Icon name="search" className="w-4 h-4" />
+                      </span>
+                      <input
+                        type="text"
+                        value={logKeyword}
+                        onChange={(e) => setLogKeyword(e.target.value)}
+                        placeholder="搜尋對手名稱、球場、賽事聯盟、心得或打席備註..."
+                        className="w-full bg-slate-950 border border-slate-700/90 rounded-xl pl-9 pr-8 py-2 text-sm text-slate-100 placeholder:text-slate-500 focus:outline-none focus:border-emerald-500"
+                      />
+                      {logKeyword && (
+                        <button
+                          onClick={() => setLogKeyword('')}
+                          className="absolute right-2.5 top-1/2 -translate-y-1/2 text-slate-400 hover:text-white"
+                        >
+                          <Icon name="x" className="w-4 h-4" />
+                        </button>
+                      )}
+                    </div>
+
+                    <select
+                      value={logGameType}
+                      onChange={(e) => setLogGameType(e.target.value)}
+                      className="bg-slate-950 border border-slate-700/90 rounded-xl px-3 py-2 text-sm text-slate-200 focus:outline-none focus:border-emerald-500"
+                    >
+                      <option value="all">所有比賽型態</option>
+                      <option value="baseball">棒球 (Baseball)</option>
+                      <option value="slowpitch">慢速壘球 (Slowpitch)</option>
+                      <option value="fastpitch">快速壘球 (Fastpitch)</option>
+                    </select>
+
+                    <select
+                      value={logResultFilter}
+                      onChange={(e) => setLogResultFilter(e.target.value)}
+                      className="bg-slate-950 border border-slate-700/90 rounded-xl px-3 py-2 text-sm text-slate-200 focus:outline-none focus:border-emerald-500"
+                    >
+                      <option value="all">全勝/全部結果</option>
+                      <option value="W">勝場 (Win)</option>
+                      <option value="L">敗場 (Loss)</option>
+                      <option value="T">和局 (Tie)</option>
+                    </select>
+                  </div>
+
+                  <div className="flex flex-wrap items-center justify-between gap-3 pt-2 border-t border-slate-800/80 text-xs">
+                    <div className="flex flex-wrap items-center gap-2">
+                      <span className="text-slate-400">日期區間：</span>
+                      <input
+                        type="date"
+                        value={logDateFrom}
+                        onChange={(e) => setLogDateFrom(e.target.value)}
+                        className="bg-slate-950 border border-slate-700 rounded-lg px-2.5 py-1 text-slate-200 focus:outline-none focus:border-emerald-500"
+                      />
+                      <span className="text-slate-500">至</span>
+                      <input
+                        type="date"
+                        value={logDateTo}
+                        onChange={(e) => setLogDateTo(e.target.value)}
+                        className="bg-slate-950 border border-slate-700 rounded-lg px-2.5 py-1 text-slate-200 focus:outline-none focus:border-emerald-500"
+                      />
+                      {(logKeyword || logGameType !== 'all' || logResultFilter !== 'all' || logDateFrom || logDateTo) && (
+                        <button
+                          onClick={() => {
+                            setLogKeyword('');
+                            setLogGameType('all');
+                            setLogResultFilter('all');
+                            setLogDateFrom('');
+                            setLogDateTo('');
+                          }}
+                          className="text-amber-400 hover:underline ml-1"
+                        >
+                          重設篩選
+                        </button>
+                      )}
+                    </div>
+
+                    <span className="text-slate-400 font-mono">
+                      符合條件：<strong className="text-white">{filteredLogGames.length}</strong> / {games.length} 場
+                    </span>
+                  </div>
+                </div>
+
+                {/* 比賽列表 */}
+                {filteredLogGames.length === 0 ? (
+                  <div className="bg-slate-900/60 border border-dashed border-slate-800 rounded-2xl p-12 text-center">
+                    <div className="text-slate-600 flex justify-center mb-3">
+                      <Icon name="trophy" className="w-10 h-10" />
+                    </div>
+                    <p className="text-slate-300 font-medium">找不到符合條件的比賽紀錄</p>
+                    <p className="text-xs text-slate-500 mt-1">請嘗試調整搜尋條件，或點擊右上角新增一場比賽！</p>
+                  </div>
+                ) : (
+                  <div className="space-y-3">
+                    {filteredLogGames.map((game) => {
+                      const gStats = calculateBattingStats([game]);
+                      const typeMeta = GAME_TYPES[game.gameType] || GAME_TYPES.baseball;
+                      const isExpanded = !!expandedGameIds[game.id];
+                      const hasPAList = Array.isArray(game.plateAppearances) && game.plateAppearances.length > 0;
+
+                      const resultBadge =
+                        game.result === 'W'
+                          ? 'bg-emerald-500/20 text-emerald-300 border-emerald-500/40'
+                          : game.result === 'L'
+                          ? 'bg-rose-500/20 text-rose-300 border-rose-500/40'
+                          : 'bg-amber-500/20 text-amber-300 border-amber-500/40';
+
+                      return (
+                        <div
+                          key={game.id}
+                          className="bg-slate-900/95 border border-slate-800 hover:border-slate-700 rounded-2xl overflow-hidden transition-all shadow-md"
+                        >
+                          <div
+                            onClick={() => setExpandedGameIds((p) => ({ ...p, [game.id]: !p[game.id] }))}
+                            className="p-4 sm:p-5 cursor-pointer flex flex-col md:flex-row md:items-center justify-between gap-4"
+                          >
+                            <div className="space-y-1.5">
+                              <div className="flex flex-wrap items-center gap-2">
+                                <span className="font-mono text-xs text-slate-400 bg-slate-950 px-2.5 py-1 rounded-md border border-slate-800">
+                                  {game.date}
+                                </span>
+                                <span className={`text-xs px-2 py-0.5 rounded-md border font-medium ${typeMeta.color}`}>
+                                  {typeMeta.label}
+                                </span>
+                                <span className={`text-xs px-2 py-0.5 rounded-md border font-bold font-mono ${resultBadge}`}>
+                                  {game.result} {game.ourScore}:{game.oppScore}
+                                </span>
+                                {game.battingOrder && (
+                                  <span className="text-[11px] font-mono text-slate-400 bg-slate-950 px-2 py-0.5 rounded border border-slate-800">
+                                    第{game.battingOrder}棒 · {game.position || 'DH'}
+                                  </span>
+                                )}
+                                {game.isSample && (
+                                  <span className="text-[10px] px-2 py-0.5 rounded bg-amber-500/10 text-amber-300 border border-amber-500/30">
+                                    範例
+                                  </span>
+                                )}
+                              </div>
+
+                              <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
+                                <h3 className="text-base sm:text-lg font-bold text-white">
+                                  vs {game.opponent || '未命名對手'}
+                                </h3>
+                                {game.location && (
+                                  <span className="text-xs text-slate-400 flex items-center gap-1">
+                                    <Icon name="mapPin" className="w-3.5 h-3.5 text-orange-400" />
+                                    {game.location}
+                                  </span>
+                                )}
+                                {game.league && (
+                                  <span className="text-xs text-slate-500">· {game.league}</span>
+                                )}
+                              </div>
+                            </div>
+
+                            {/* 右側單場快覽 */}
+                            <div className="flex items-center justify-between md:justify-end gap-4 pt-3 md:pt-0 border-t md:border-t-0 border-slate-800/80">
+                              <div className="flex items-center gap-3 sm:gap-5">
+                                <div className="text-center">
+                                  <div className="text-[10px] text-slate-400">打數-安打</div>
+                                  <div className="text-sm sm:text-base font-bold font-mono text-white">
+                                    {gStats.AB}-{gStats.H}
+                                    {gStats.HR > 0 && <span className="text-orange-400 ml-1">({gStats.HR}HR)</span>}
+                                  </div>
+                                </div>
+
+                                <div className="text-center">
+                                  <div className="text-[10px] text-slate-400">RBI / R</div>
+                                  <div className="text-sm sm:text-base font-bold font-mono text-amber-400">
+                                    {gStats.RBI} / {gStats.R}
+                                  </div>
+                                </div>
+
+                                <div className="text-center">
+                                  <div className="text-[10px] text-slate-400">AVG</div>
+                                  <div className="text-sm sm:text-base font-bold font-mono text-emerald-400">
+                                    {gStats.avgStr}
+                                  </div>
+                                </div>
+
+                                <div className="text-center">
+                                  <div className="text-[10px] text-slate-400">OPS</div>
+                                  <div className="text-sm sm:text-base font-bold font-mono text-sky-400">
+                                    {gStats.opsStr}
+                                  </div>
+                                </div>
+                              </div>
+
+                              <div className="flex items-center gap-1">
+                                <button
+                                  onClick={(e) => {
+                                    e.stopPropagation();
+                                    setEditingGame(game);
+                                    setActiveTab('add');
+                                  }}
+                                  className="p-2 rounded-lg text-slate-400 hover:text-amber-300 hover:bg-slate-800 transition-colors"
+                                  title="編輯比賽"
+                                >
+                                  <Icon name="edit" className="w-4 h-4" />
+                                </button>
+                                <button
+                                  onClick={(e) => {
+                                    e.stopPropagation();
+                                    requestDeleteGame(game);
+                                  }}
+                                  className="p-2 rounded-lg text-slate-400 hover:text-rose-400 hover:bg-slate-800 transition-colors"
+                                  title="刪除比賽"
+                                >
+                                  <Icon name="trash" className="w-4 h-4" />
+                                </button>
+                                <div className="p-1 text-slate-500">
+                                  <Icon name={isExpanded ? 'chevronUp' : 'chevronDown'} className="w-5 h-5" />
+                                </div>
+                              </div>
+                            </div>
+                          </div>
+
+                          {/* 展開逐打席明細 */}
+                          {isExpanded && (
+                            <div className="bg-slate-950/80 border-t border-slate-800 p-4 sm:p-5 space-y-4">
+                              <div className="flex flex-wrap gap-2 text-xs font-mono">
+                                <span className="px-2.5 py-1 rounded bg-slate-900 border border-slate-800 text-slate-300">PA: {gStats.PA}</span>
+                                <span className="px-2.5 py-1 rounded bg-slate-900 border border-slate-800 text-slate-300">AB: {gStats.AB}</span>
+                                <span className="px-2.5 py-1 rounded bg-slate-900 border border-slate-800 text-emerald-300">1B: {gStats['1B']}</span>
+                                <span className="px-2.5 py-1 rounded bg-slate-900 border border-slate-800 text-teal-300">2B: {gStats['2B']}</span>
+                                <span className="px-2.5 py-1 rounded bg-slate-900 border border-slate-800 text-amber-300">3B: {gStats['3B']}</span>
+                                <span className="px-2.5 py-1 rounded bg-slate-900 border border-slate-800 text-orange-300">HR: {gStats.HR}</span>
+                                <span className="px-2.5 py-1 rounded bg-slate-900 border border-slate-800 text-sky-300">BB: {gStats.BB}</span>
+                                <span className="px-2.5 py-1 rounded bg-slate-900 border border-slate-800 text-sky-300">HBP: {gStats.HBP}</span>
+                                <span className="px-2.5 py-1 rounded bg-slate-900 border border-slate-800 text-rose-300">SO: {gStats.SO}</span>
+                                <span className="px-2.5 py-1 rounded bg-slate-900 border border-slate-800 text-emerald-300">SB: {gStats.SB}</span>
+                              </div>
+
+                              {hasPAList ? (
+                                <div className="space-y-2">
+                                  <div className="text-xs font-semibold text-slate-400">逐打席打擊明細 (Plate Appearances)</div>
+                                  <div className="grid grid-cols-1 md:grid-cols-2 gap-2">
+                                    {game.plateAppearances.map((pa, idx) => {
+                                      const meta = PA_OUTCOMES[pa.result] || PA_OUTCOMES.GO;
+                                      return (
+                                        <div
+                                          key={pa.id || idx}
+                                          className="bg-slate-900/90 border border-slate-800 rounded-xl p-3 flex items-start gap-3"
+                                        >
+                                          <div className="w-7 h-7 rounded-lg bg-slate-800 text-slate-300 font-mono text-xs font-bold flex items-center justify-center shrink-0">
+                                            #{idx + 1}
+                                          </div>
+                                          <div className="flex-1 min-w-0">
+                                            <div className="flex items-center gap-2 flex-wrap">
+                                              <span className={`text-xs font-bold px-2 py-0.5 rounded border ${meta.badgeColor}`}>
+                                                {meta.short} · {meta.label}
+                                              </span>
+                                              {pa.direction && (
+                                                <span className="text-[11px] font-mono text-slate-400 bg-slate-950 px-2 py-0.5 rounded border border-slate-800">
+                                                  落點: {pa.direction}
+                                                </span>
+                                              )}
+                                            </div>
+                                            {pa.note && (
+                                              <p className="text-xs text-slate-300 mt-1.5 leading-relaxed">{pa.note}</p>
+                                            )}
+                                          </div>
+                                        </div>
+                                      );
+                                    })}
+                                  </div>
+                                </div>
+                              ) : (
+                                <div className="text-xs text-slate-500 italic">
+                                  此場比賽使用「快速計數器模式」輸入整場數據。
+                                </div>
+                              )}
+
+                              {game.notes && (
+                                <div className="bg-slate-900/60 border border-slate-800/90 rounded-xl p-3">
+                                  <div className="text-[11px] font-semibold text-amber-400 mb-1">賽後心得與策略檢討</div>
+                                  <p className="text-xs sm:text-sm text-slate-200 leading-relaxed">{game.notes}</p>
+                                </div>
+                              )}
+                            </div>
+                          )}
+                        </div>
+                      );
+                    })}
+                  </div>
+                )}
+              </div>
+            )}
+          </main>
+
+          {/* 手機版底部固定導覽列 */}
+          <nav className="md:hidden fixed bottom-0 inset-x-0 z-30 bg-[#0b1120]/95 backdrop-blur-lg border-t border-slate-800 px-2 py-1.5 flex items-center justify-around">
+            {[
+              { id: 'dashboard', label: '數據總覽', icon: 'chart' },
+              { id: 'add',       label: editingGame ? '編輯比賽' : '新增比賽', icon: 'plusCircle' },
+              { id: 'logs',      label: '比賽紀錄', icon: 'list' }
+            ].map((tab) => {
+              const isActive = activeTab === tab.id;
+              return (
+                <button
+                  key={tab.id}
+                  onClick={() => {
+                    if (tab.id !== 'add') setEditingGame(null);
+                    setActiveTab(tab.id);
+                  }}
+                  className={`flex flex-col items-center justify-center py-1.5 px-4 rounded-xl transition-all ${
+                    isActive ? 'text-emerald-400 bg-emerald-500/10' : 'text-slate-400 hover:text-slate-200'
+                  }`}
+                >
+                  <Icon name={tab.icon} className="w-5 h-5 mb-0.5" />
+                  <span className="text-[11px] font-medium">{tab.label}</span>
+                </button>
+              );
+            })}
+          </nav>
+
+          {/* 雲端與備份設定彈窗 */}
+          <CloudSettingsModal
+            isOpen={isCloudModalOpen}
+            onClose={() => setIsCloudModalOpen(false)}
+            cloudService={cloudService}
+            config={cloudConfig}
+            onUpdateConfig={(newCfg) => {
+              cloudService.updateConfig(newCfg);
+              setCloudConfig(cloudService.getConfig());
+              setSyncStatus({
+                state: newCfg.mode === 'cloud_api' ? 'synced' : 'local',
+                text: newCfg.mode === 'cloud_api' ? '雲端模式' : '本機已儲存'
+              });
+            }}
+            games={games}
+            onReplaceGames={(newList) => {
+              cloudService.replaceAll(newList);
+              setGames(newList);
+            }}
+            showToast={showToast}
+            setSyncStatus={setSyncStatus}
+          />
+
+          {/* Toast 通知橫幅 */}
+          {toast && (
+            <div className="fixed bottom-20 md:bottom-6 right-4 left-4 md:left-auto md:w-96 z-50">
+              <div
+                className={`px-4 py-3 rounded-xl shadow-2xl border flex items-center gap-3 text-sm font-medium ${
+                  toast.type === 'success'
+                    ? 'bg-slate-900 border-emerald-500/60 text-emerald-200'
+                    : toast.type === 'warning'
+                    ? 'bg-slate-900 border-amber-500/60 text-amber-200'
+                    : 'bg-slate-900 border-slate-700 text-slate-200'
+                }`}
+              >
+                <Icon name={toast.type === 'success' ? 'checkCircle' : 'alert'} className="w-5 h-5 shrink-0" />
+                <span className="flex-1">{toast.message}</span>
+                <button onClick={() => setToast(null)} className="text-slate-400 hover:text-white">
+                  <Icon name="x" className="w-4 h-4" />
+                </button>
+              </div>
+            </div>
+          )}
+
+          {/* 自訂安全確認對話框 */}
+          {confirmModal && (
+            <div className="fixed inset-0 z-50 bg-black/75 backdrop-blur-sm flex items-center justify-center p-4">
+              <div className="bg-slate-900 border border-slate-700 rounded-2xl max-w-md w-full p-5 shadow-2xl space-y-4">
+                <div className="flex items-start gap-3">
+                  <div className="w-10 h-10 rounded-full bg-rose-500/15 border border-rose-500/30 flex items-center justify-center shrink-0 text-rose-400">
+                    <Icon name="alert" className="w-5 h-5" />
+                  </div>
+                  <div>
+                    <h3 className="text-base font-bold text-white">{confirmModal.title}</h3>
+                    <p className="text-xs sm:text-sm text-slate-300 mt-1 leading-relaxed">{confirmModal.description}</p>
+                  </div>
+                </div>
+                <div className="flex items-center justify-end gap-2 pt-2">
+                  <button
+                    onClick={() => setConfirmModal(null)}
+                    className="px-4 py-2 rounded-xl text-xs sm:text-sm font-medium bg-slate-800 text-slate-300 hover:bg-slate-700"
+                  >
+                    取消
+                  </button>
+                  <button
+                    onClick={confirmModal.onConfirm}
+                    className="px-4 py-2 rounded-xl text-xs sm:text-sm font-bold bg-rose-600 hover:bg-rose-500 text-white"
+                  >
+                    {confirmModal.confirmText || '確認'}
+                  </button>
+                </div>
+              </div>
+            </div>
+          )}
+        </div>
+      );
+    }
+
+    const root = ReactDOM.createRoot(document.getElementById('root'));
+    root.render(<App />);
+  </script>
+</body>
+</html>
